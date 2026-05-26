@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { createMatch, failCurrentTurn, submitWord } from "../src/index";
 import type { MatchState } from "../src/index";
 
-const accepts = (word: string) => ["biru", "uang", "angpau"].includes(word);
+const accepts = (word: string) => ["biru", "uang", "angpau", "gula"].includes(word);
 const settings = { mode: "medium", maxPlayers: 8, globalLives: 3, turnTimerSeconds: 15 } as const;
 const failCurrent = (match: MatchState, now = match.currentTurn.endsAt, random = () => 0) =>
   failCurrentTurn(match, {
     expectedTurn: {
+      turnId: match.currentTurn.turnId,
       playerId: match.currentTurn.playerId,
       endsAt: match.currentTurn.endsAt
     },
@@ -105,6 +106,30 @@ describe("game core", () => {
 
     expect(result.state.currentTurn.playerId).toBe("p2");
     expect(result.state.currentTurn.requiredSuffix).toBe("iru");
+  });
+
+  it("starts at turn id 1 and increments on accepted words", () => {
+    const match = createMatch({
+      players: [
+        { id: "p1", nickname: "A" },
+        { id: "p2", nickname: "B" }
+      ],
+      settings,
+      starterWord: "biru",
+      now: 1_000,
+      random: () => 0
+    });
+
+    const result = submitWord(match, {
+      playerId: match.currentTurn.playerId,
+      word: "uang",
+      now: 2_000,
+      accepts,
+      random: () => 0
+    });
+
+    expect(match.currentTurn.turnId).toBe(1);
+    expect(result.state.currentTurn.turnId).toBe(2);
   });
 
   it("keeps invalid submissions at zero when the last round life is consumed", () => {
@@ -250,6 +275,7 @@ describe("game core", () => {
 
     const result = failCurrentTurn(match, {
       expectedTurn: {
+        turnId: match.currentTurn.turnId,
         playerId: match.currentTurn.playerId,
         endsAt: match.currentTurn.endsAt
       },
@@ -276,6 +302,7 @@ describe("game core", () => {
 
     const result = failCurrentTurn(match, {
       expectedTurn: {
+        turnId: match.currentTurn.turnId,
         playerId: "p2",
         endsAt: match.currentTurn.endsAt
       },
@@ -347,6 +374,7 @@ describe("game core", () => {
       random: () => 0
     });
     const initialTurn = {
+      turnId: match.currentTurn.turnId,
       playerId: match.currentTurn.playerId,
       endsAt: match.currentTurn.endsAt
     };
@@ -367,5 +395,56 @@ describe("game core", () => {
     expect(duplicate.events).toEqual([]);
     expect(duplicate.state.currentTurn).toEqual(first.state.currentTurn);
     expect(nextPlayerAfterDuplicate?.globalLives).toBe(nextPlayerBeforeDuplicate?.globalLives);
+  });
+
+  it("ignores a stale timer when player and end time collide with a later turn", () => {
+    const match = createMatch({
+      players: [
+        { id: "p1", nickname: "A" },
+        { id: "p2", nickname: "B" }
+      ],
+      settings,
+      starterWord: "biru",
+      now: 1_000,
+      random: () => 0
+    });
+    const initialTurn = {
+      turnId: match.currentTurn.turnId,
+      playerId: match.currentTurn.playerId,
+      endsAt: match.currentTurn.endsAt
+    };
+    const first = submitWord(match, {
+      playerId: "p1",
+      word: "uang",
+      now: 1_000,
+      accepts,
+      random: () => 0
+    });
+    const second = submitWord(first.state, {
+      playerId: "p2",
+      word: "gula",
+      now: 1_000,
+      accepts,
+      random: () => 0
+    });
+    const collidedLaterTurn = second.state;
+    const currentPlayerBefore = collidedLaterTurn.players.find(
+      (player) => player.id === collidedLaterTurn.currentTurn.playerId
+    );
+
+    expect(collidedLaterTurn.currentTurn.playerId).toBe(initialTurn.playerId);
+    expect(collidedLaterTurn.currentTurn.endsAt).toBe(initialTurn.endsAt);
+    expect(collidedLaterTurn.currentTurn.turnId).not.toBe(initialTurn.turnId);
+
+    const result = failCurrentTurn(collidedLaterTurn, {
+      expectedTurn: initialTurn,
+      now: initialTurn.endsAt,
+      random: () => 0
+    });
+    const currentPlayerAfter = result.state.players.find((player) => player.id === collidedLaterTurn.currentTurn.playerId);
+
+    expect(result.events).toEqual([]);
+    expect(result.state.currentTurn).toEqual(collidedLaterTurn.currentTurn);
+    expect(currentPlayerAfter?.globalLives).toBe(currentPlayerBefore?.globalLives);
   });
 });

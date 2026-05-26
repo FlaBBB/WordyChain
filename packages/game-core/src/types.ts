@@ -8,6 +8,7 @@ export interface GamePlayer {
 }
 
 export interface MatchTurn {
+  turnId: number;
   playerId: string;
   requiredSuffix: string;
   previousWord: string;
@@ -16,6 +17,7 @@ export interface MatchTurn {
 }
 
 export interface MatchTurnIdentity {
+  turnId: number;
   playerId: string;
   endsAt: number;
 }

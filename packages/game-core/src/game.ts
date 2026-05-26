@@ -46,7 +46,8 @@ function buildTurn(
   playerIndex: number,
   word: string,
   now: number,
-  random: RandomFn
+  random: RandomFn,
+  turnId: number
 ) {
   const length = chooseSuffixLength({
     mode: state.settings.mode,
@@ -56,6 +57,7 @@ function buildTurn(
   });
 
   return {
+    turnId,
     playerId: state.players[playerIndex]?.id ?? state.players[0]?.id ?? "",
     requiredSuffix: getRequiredSuffix(word, length),
     previousWord: word,
@@ -77,6 +79,7 @@ export function createMatch(input: CreateMatchInput): MatchState {
     previousWord: input.starterWord,
     turnIndex: 0,
     currentTurn: {
+      turnId: 1,
       playerId: players[0]?.id ?? "",
       requiredSuffix: "",
       previousWord: input.starterWord,
@@ -85,7 +88,7 @@ export function createMatch(input: CreateMatchInput): MatchState {
     }
   };
 
-  state.currentTurn = buildTurn(state, 0, input.starterWord, input.now, input.random);
+  state.currentTurn = buildTurn(state, 0, input.starterWord, input.now, input.random, 1);
   return state;
 }
 
@@ -157,7 +160,7 @@ export function submitWord(
   const currentPlayerIndex = nextState.players.findIndex((player) => player.id === input.playerId);
   const nextIndex = nextAlivePlayerIndex(nextState, currentPlayerIndex);
   nextState.turnIndex = nextIndex;
-  nextState.currentTurn = buildTurn(nextState, nextIndex, word, input.now, input.random);
+  nextState.currentTurn = buildTurn(nextState, nextIndex, word, input.now, input.random, state.currentTurn.turnId + 1);
 
   return {
     state: nextState,
@@ -170,6 +173,7 @@ export function failCurrentTurn(
   input: FailCurrentTurnInput
 ): { state: MatchState; events: GameEvent[] } {
   if (state.winnerId) return { state, events: [] };
+  if (input.expectedTurn.turnId !== state.currentTurn.turnId) return { state, events: [] };
   if (input.expectedTurn.playerId !== state.currentTurn.playerId) return { state, events: [] };
   if (input.expectedTurn.endsAt !== state.currentTurn.endsAt) return { state, events: [] };
   if (input.now < state.currentTurn.endsAt) return { state, events: [] };
@@ -197,7 +201,14 @@ export function failCurrentTurn(
 
   const nextIndex = nextAlivePlayerIndex(nextState, playerIndex);
   nextState.turnIndex = nextIndex;
-  nextState.currentTurn = buildTurn(nextState, nextIndex, nextState.previousWord, input.now, input.random);
+  nextState.currentTurn = buildTurn(
+    nextState,
+    nextIndex,
+    nextState.previousWord,
+    input.now,
+    input.random,
+    state.currentTurn.turnId + 1
+  );
 
   return { state: nextState, events };
 }
