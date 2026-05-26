@@ -18,6 +18,17 @@ describe("shared protocol schemas", () => {
     ).toThrow();
   });
 
+  it("rejects a join command with a malformed room code", () => {
+    expect(() =>
+      ClientCommandSchema.parse({
+        type: "room.join",
+        requestId: "req-1",
+        roomCode: "ABC",
+        nickname: "Andi"
+      })
+    ).toThrow();
+  });
+
   it("accepts a state snapshot event", () => {
     const parsed = ServerEventSchema.parse({
       type: "room.snapshot",
@@ -37,5 +48,26 @@ describe("shared protocol schemas", () => {
     });
 
     expect(parsed.type).toBe("room.snapshot");
+  });
+
+  it("rejects a state snapshot with a malformed room code", () => {
+    expect(() =>
+      ServerEventSchema.parse({
+        type: "room.snapshot",
+        room: {
+          code: "ABC",
+          phase: "lobby",
+          hostId: "p1",
+          settings: {
+            mode: "easy",
+            maxPlayers: 8,
+            globalLives: 3,
+            turnTimerSeconds: 15
+          },
+          players: [],
+          messages: []
+        }
+      })
+    ).toThrow();
   });
 });

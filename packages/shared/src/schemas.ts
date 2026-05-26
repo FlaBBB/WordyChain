@@ -7,12 +7,15 @@ import {
   MAX_TURN_TIMER_SECONDS,
   MIN_GLOBAL_LIVES,
   MIN_PLAYERS,
-  MIN_TURN_TIMER_SECONDS
+  MIN_TURN_TIMER_SECONDS,
+  ROOM_CODE_LENGTH,
+  ROUND_LIVES
 } from "./constants";
 
 export const GameModeSchema = z.enum(["easy", "medium", "hard"]);
 export const RoomPhaseSchema = z.enum(["lobby", "playing", "finished"]);
 export const PlayerStatusSchema = z.enum(["connected", "disconnected", "eliminated"]);
+export const RoomCodeSchema = z.string().length(ROOM_CODE_LENGTH);
 
 export const RoomSettingsSchema = z.object({
   mode: GameModeSchema.default("easy"),
@@ -30,7 +33,7 @@ export const PlayerSnapshotSchema = z.object({
   id: z.string(),
   nickname: z.string(),
   status: PlayerStatusSchema,
-  globalLives: z.number().int().min(0),
+  globalLives: z.number().int().min(0).max(MAX_GLOBAL_LIVES),
   isHost: z.boolean()
 });
 
@@ -42,7 +45,7 @@ export const GameplayMessageSchema = z.object({
 });
 
 export const RoomSnapshotSchema = z.object({
-  code: z.string(),
+  code: RoomCodeSchema,
   phase: RoomPhaseSchema,
   hostId: z.string(),
   settings: RoomSettingsSchema,
@@ -53,7 +56,7 @@ export const RoomSnapshotSchema = z.object({
       playerId: z.string(),
       requiredSuffix: z.string(),
       previousWord: z.string(),
-      roundLivesRemaining: z.number().int().min(0),
+      roundLivesRemaining: z.number().int().min(0).max(ROUND_LIVES),
       endsAt: z.number().int()
     })
     .optional(),
@@ -66,7 +69,7 @@ export const ClientCommandSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("room.join"),
     requestId: z.string(),
-    roomCode: z.string(),
+    roomCode: RoomCodeSchema,
     nickname: z.string().min(1).max(24)
   }),
   z.object({ type: z.literal("room.updateSettings"), requestId: z.string(), settings: RoomSettingsSchema.partial() }),
