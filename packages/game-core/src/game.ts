@@ -73,9 +73,8 @@ export function createMatch(input: CreateMatchInput): MatchState {
 
 export function submitWord(
   state: MatchState,
-  input: { playerId: string; word: string; now: number; accepts: WordAcceptsFn; random?: RandomFn }
+  input: { playerId: string; word: string; now: number; accepts: WordAcceptsFn; random: RandomFn }
 ): { state: MatchState; events: GameEvent[] } {
-  const random = input.random ?? Math.random;
   const nextState: MatchState = structuredClone(state);
 
   if (nextState.winnerId || input.playerId !== nextState.currentTurn.playerId) {
@@ -121,7 +120,7 @@ export function submitWord(
   const currentPlayerIndex = nextState.players.findIndex((player) => player.id === input.playerId);
   const nextIndex = nextAlivePlayerIndex(nextState, currentPlayerIndex);
   nextState.turnIndex = nextIndex;
-  nextState.currentTurn = buildTurn(nextState, nextIndex, word, input.now, random);
+  nextState.currentTurn = buildTurn(nextState, nextIndex, word, input.now, input.random);
 
   return {
     state: nextState,
@@ -132,7 +131,7 @@ export function submitWord(
 export function failCurrentTurn(
   state: MatchState,
   now: number,
-  random: RandomFn = Math.random
+  random: RandomFn
 ): { state: MatchState; events: GameEvent[] } {
   const nextState: MatchState = structuredClone(state);
   const events: GameEvent[] = [];
