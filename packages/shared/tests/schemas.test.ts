@@ -50,6 +50,64 @@ describe("shared protocol schemas", () => {
     expect(parsed.type).toBe("room.snapshot");
   });
 
+  it("accepts a playing state snapshot with a current turn id", () => {
+    const parsed = ServerEventSchema.parse({
+      type: "room.snapshot",
+      room: {
+        code: "ABCD12",
+        phase: "playing",
+        hostId: "p1",
+        settings: {
+          mode: "easy",
+          maxPlayers: 8,
+          globalLives: 3,
+          turnTimerSeconds: 15
+        },
+        players: [],
+        messages: [],
+        currentTurn: {
+          turnId: 1,
+          playerId: "p1",
+          requiredSuffix: "ru",
+          previousWord: "biru",
+          roundLivesRemaining: 5,
+          endsAt: 16_000
+        },
+        usedWords: ["biru"]
+      }
+    });
+
+    expect(parsed.type).toBe("room.snapshot");
+  });
+
+  it("rejects a playing state snapshot without a current turn id", () => {
+    expect(() =>
+      ServerEventSchema.parse({
+        type: "room.snapshot",
+        room: {
+          code: "ABCD12",
+          phase: "playing",
+          hostId: "p1",
+          settings: {
+            mode: "easy",
+            maxPlayers: 8,
+            globalLives: 3,
+            turnTimerSeconds: 15
+          },
+          players: [],
+          messages: [],
+          currentTurn: {
+            playerId: "p1",
+            requiredSuffix: "ru",
+            previousWord: "biru",
+            roundLivesRemaining: 5,
+            endsAt: 16_000
+          }
+        }
+      })
+    ).toThrow();
+  });
+
   it("rejects a state snapshot with a malformed room code", () => {
     expect(() =>
       ServerEventSchema.parse({

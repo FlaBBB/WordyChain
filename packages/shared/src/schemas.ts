@@ -53,6 +53,7 @@ export const RoomSnapshotSchema = z.object({
   messages: z.array(GameplayMessageSchema),
   currentTurn: z
     .object({
+      turnId: z.number().int().min(1),
       playerId: z.string(),
       requiredSuffix: z.string(),
       previousWord: z.string(),

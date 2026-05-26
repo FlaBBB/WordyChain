@@ -1,0 +1,259 @@
+import {
+  createDefaultSettings,
+  createMatch,
+  submitWord as submitMatchWord,
+  validateSettings,
+  type MatchState,
+  type RandomFn,
+  type WordAcceptsFn
+} from "@wordychainid/game-core";
+import { MAX_PLAYERS, type RoomSettings, type RoomSnapshot } from "@wordychainid/shared";
+
+type RoomPhase = "lobby" | "playing" | "finished";
+type PlayerStatus = "connected" | "disconnected" | "eliminated";
+type GameplayMessage = RoomSnapshot["messages"][number];
+
+export interface RoomPlayer {
+  id: string;
+  nickname: string;
+  status: PlayerStatus;
+  isHost: boolean;
+}
+
+export interface Room {
+  code: string;
+  hostId: string;
+  phase: RoomPhase;
+  settings: RoomSettings;
+  players: RoomPlayer[];
+  messages: GameplayMessage[];
+  match?: MatchState;
+}
+
+export type RoomSettingsPatch = { [Key in keyof RoomSettings]?: RoomSettings[Key] | undefined };
+export type RoomResult = { ok: true; room: Room } | { ok: false; code: string; message: string };
+
+export interface RoomStore {
+  createRoom(input: { clientId: string; nickname: string }): { room: Room };
+  joinRoom(input: { roomCode: string; clientId: string; nickname: string }): RoomResult;
+  updateSettings(input: { roomCode: string; clientId: string; settings: RoomSettingsPatch }): RoomResult;
+  startMatch(input: { roomCode: string; clientId: string }): RoomResult;
+  kickPlayer(input: { roomCode: string; clientId: string; playerId: string }): RoomResult;
+  submitWord(input: { roomCode: string; clientId: string; word: string; accepts: WordAcceptsFn; random?: RandomFn }): RoomResult;
+  leaveRoom(input: { clientId: string }): RoomResult;
+  getRoom(roomCode: string): Room | undefined;
+  getRoomForClient(clientId: string): Room | undefined;
+}
+
+interface RoomStoreDeps {
+  now: () => number;
+  randomCode: () => string;
+  random?: RandomFn;
+}
+
+function error(code: string, message: string): RoomResult {
+  return { ok: false, code, message };
+}
+
+function normalizeNickname(nickname: string): string {
+  return nickname.trim().toLowerCase();
+}
+
+function findPlayer(room: Room, clientId: string) {
+  return room.players.find((player) => player.id === clientId);
+}
+
+function cleanSettingsPatch(settings: RoomSettingsPatch): Partial<RoomSettings> {
+  const patch: Partial<RoomSettings> = {};
+  if (settings.mode !== undefined) patch.mode = settings.mode;
+  if (settings.maxPlayers !== undefined) patch.maxPlayers = settings.maxPlayers;
+  if (settings.globalLives !== undefined) patch.globalLives = settings.globalLives;
+  if (settings.turnTimerSeconds !== undefined) patch.turnTimerSeconds = settings.turnTimerSeconds;
+  return patch;
+}
+
+function appendMessage(room: Room, kind: GameplayMessage["kind"], text: string, now: number): void {
+  room.messages.push({
+    id: `${now}-${room.messages.length + 1}`,
+    at: now,
+    kind,
+    text
+  });
+}
+
+function applyMatchPlayerState(room: Room): void {
+  if (!room.match) return;
+
+  for (const player of room.players) {
+    const matchPlayer = room.match.players.find((candidate) => candidate.id === player.id);
+    if (matchPlayer?.eliminated) player.status = "eliminated";
+  }
+}
+
+export function toRoomSnapshot(room: Room): RoomSnapshot {
+  const snapshot: RoomSnapshot = {
+    code: room.code,
+    phase: room.phase,
+    hostId: room.hostId,
+    settings: room.settings,
+    players: room.players.map((player) => {
+      const matchPlayer = room.match?.players.find((candidate) => candidate.id === player.id);
+      return {
+        id: player.id,
+        nickname: player.nickname,
+        status: matchPlayer?.eliminated ? "eliminated" : player.status,
+        globalLives: matchPlayer?.globalLives ?? room.settings.globalLives,
+        isHost: player.isHost
+      };
+    }),
+    messages: room.messages,
+    usedWords: room.match?.usedWords ?? []
+  };
+
+  if (room.match) {
+    snapshot.currentTurn = {
+      turnId: room.match.currentTurn.turnId,
+      playerId: room.match.currentTurn.playerId,
+      requiredSuffix: room.match.currentTurn.requiredSuffix,
+      previousWord: room.match.currentTurn.previousWord,
+      roundLivesRemaining: room.match.currentTurn.roundLivesRemaining,
+      endsAt: room.match.currentTurn.endsAt
+    };
+  }
+
+  if (room.match?.winnerId) snapshot.winnerId = room.match.winnerId;
+
+  return snapshot;
+}
+
+export function createRoomStore(deps: RoomStoreDeps): RoomStore {
+  const rooms = new Map<string, Room>();
+  const random = deps.random ?? Math.random;
+
+  function createUniqueRoomCode(): string {
+    for (let attempts = 0; attempts < 10; attempts += 1) {
+      const code = deps.randomCode();
+      if (!rooms.has(code)) return code;
+    }
+    throw new Error("Unable to allocate a unique room code.");
+  }
+
+  return {
+    createRoom(input) {
+      const code = createUniqueRoomCode();
+      const room: Room = {
+        code,
+        hostId: input.clientId,
+        phase: "lobby",
+        settings: createDefaultSettings(),
+        players: [{ id: input.clientId, nickname: input.nickname.trim(), status: "connected", isHost: true }],
+        messages: []
+      };
+
+      rooms.set(code, room);
+      return { room };
+    },
+
+    joinRoom(input) {
+      const room = rooms.get(input.roomCode);
+      if (!room) return error("room-not-found", "Room tidak ditemukan.");
+      if (room.phase !== "lobby") return error("match-started", "Permainan sudah dimulai.");
+      if (room.players.length >= Math.min(room.settings.maxPlayers, MAX_PLAYERS)) return error("room-full", "Room sudah penuh.");
+      if (room.players.some((player) => normalizeNickname(player.nickname) === normalizeNickname(input.nickname))) {
+        return error("duplicate-nickname", "Nickname sudah dipakai.");
+      }
+
+      room.players.push({ id: input.clientId, nickname: input.nickname.trim(), status: "connected", isHost: false });
+      return { ok: true, room };
+    },
+
+    updateSettings(input) {
+      const room = rooms.get(input.roomCode);
+      if (!room) return error("room-not-found", "Room tidak ditemukan.");
+      if (room.hostId !== input.clientId) return error("not-host", "Hanya host yang bisa mengubah pengaturan.");
+      if (room.phase !== "lobby") return error("settings-locked", "Pengaturan sudah dikunci.");
+
+      try {
+        room.settings = validateSettings({ ...room.settings, ...cleanSettingsPatch(input.settings) });
+      } catch {
+        return error("invalid-settings", "Pengaturan tidak valid.");
+      }
+      return { ok: true, room };
+    },
+
+    startMatch(input) {
+      const room = rooms.get(input.roomCode);
+      if (!room) return error("room-not-found", "Room tidak ditemukan.");
+      if (room.hostId !== input.clientId) return error("not-host", "Hanya host yang bisa memulai.");
+      if (room.phase !== "lobby") return error("match-started", "Permainan sudah dimulai.");
+      if (room.players.length < 2) return error("not-enough-players", "Minimal 2 pemain.");
+
+      room.phase = "playing";
+      room.match = createMatch({
+        players: room.players.map((player) => ({ id: player.id, nickname: player.nickname })),
+        settings: room.settings,
+        starterWord: "biru",
+        now: deps.now(),
+        random
+      });
+      appendMessage(room, "info", "Permainan dimulai.", deps.now());
+      return { ok: true, room };
+    },
+
+    kickPlayer(input) {
+      const room = rooms.get(input.roomCode);
+      if (!room) return error("room-not-found", "Room tidak ditemukan.");
+      if (room.hostId !== input.clientId) return error("not-host", "Hanya host yang bisa mengeluarkan pemain.");
+      if (room.phase !== "lobby") return error("match-started", "Permainan sudah dimulai.");
+      if (input.playerId === room.hostId) return error("cannot-kick-host", "Host tidak bisa dikeluarkan.");
+
+      const playerIndex = room.players.findIndex((player) => player.id === input.playerId);
+      if (playerIndex === -1) return error("player-not-found", "Pemain tidak ditemukan.");
+
+      room.players.splice(playerIndex, 1);
+      return { ok: true, room };
+    },
+
+    submitWord(input) {
+      const room = rooms.get(input.roomCode);
+      if (!room) return error("room-not-found", "Room tidak ditemukan.");
+      if (room.phase !== "playing" || !room.match) return error("match-not-started", "Permainan belum dimulai.");
+
+      const result = submitMatchWord(room.match, {
+        playerId: input.clientId,
+        word: input.word,
+        now: deps.now(),
+        accepts: input.accepts,
+        random: input.random ?? random
+      });
+      room.match = result.state;
+      room.phase = result.state.winnerId ? "finished" : "playing";
+      applyMatchPlayerState(room);
+
+      for (const event of result.events) {
+        if (event.type === "word.accepted") appendMessage(room, "success", `${event.word} diterima.`, deps.now());
+        if (event.type === "word.rejected") appendMessage(room, "warning", `${event.word} ditolak.`, deps.now());
+        if (event.type === "match.finished") appendMessage(room, "info", "Permainan selesai.", deps.now());
+      }
+
+      return { ok: true, room };
+    },
+
+    leaveRoom(input) {
+      const room = Array.from(rooms.values()).find((candidate) => findPlayer(candidate, input.clientId));
+      if (!room) return error("room-not-found", "Room tidak ditemukan.");
+
+      const player = findPlayer(room, input.clientId);
+      if (player && player.status !== "eliminated") player.status = "disconnected";
+      return { ok: true, room };
+    },
+
+    getRoom(roomCode) {
+      return rooms.get(roomCode);
+    },
+
+    getRoomForClient(clientId) {
+      return Array.from(rooms.values()).find((room) => findPlayer(room, clientId));
+    }
+  };
+}
