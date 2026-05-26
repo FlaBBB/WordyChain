@@ -132,18 +132,23 @@ describe("room store", () => {
     nextCode = "ROOMB";
     const second = requireRoom(store.createRoom({ clientId: "c2", nickname: "Host B" }));
     store.joinRoom({ roomCode: second.code, clientId: "c4", nickname: "Guest B" });
+    const started = store.startMatch({ roomCode: second.code, clientId: "c2" });
+    expect(started.ok).toBe(true);
+    if (!started.ok) throw new Error("second room should start");
 
     const left = store.leaveRoom({ clientId: "c4" });
     expect(left.ok).toBe(true);
     if (!left.ok) throw new Error("guest should leave their room");
 
     expect(left.room.code).toBe(second.code);
+    expect(store.getRoomForClient("c4")?.code).toBe(second.code);
     expect(store.getRoom(first.code)?.players).toEqual([
       { id: "c1", nickname: "Host A", status: "connected", isHost: true },
       { id: "c3", nickname: "Guest A", status: "connected", isHost: false }
     ]);
     expect(store.getRoom(second.code)?.players).toEqual([
-      { id: "c2", nickname: "Host B", status: "connected", isHost: true }
+      { id: "c2", nickname: "Host B", status: "connected", isHost: true },
+      { id: "c4", nickname: "Guest B", status: "disconnected", isHost: false }
     ]);
   });
 
@@ -160,7 +165,7 @@ describe("room store", () => {
     expect(left.room.players).toEqual([{ id: "c2", nickname: "Guest A", status: "connected", isHost: true }]);
   });
 
-  it("clears membership when a player leaves during a match", () => {
+  it("rejects creating or joining another room after leaving during a match", () => {
     let nextCode = "ROOMA";
     const store = createRoomStore({ now: () => 1_000, randomCode: () => nextCode, random: () => 0 });
     const created = requireRoom(store.createRoom({ clientId: "c1", nickname: "Host" }));
@@ -172,9 +177,21 @@ describe("room store", () => {
     expect(left.ok).toBe(true);
     if (!left.ok) throw new Error("guest should leave the active room");
 
-    expect(store.getRoomForClient("c2")).toBeUndefined();
+    expect(store.getRoomForClient("c2")?.code).toBe(created.code);
     nextCode = "ROOMB";
-    const rejoin = store.createRoom({ clientId: "c2", nickname: "Guest Again" });
-    expect(rejoin.ok).toBe(true);
+    const createAgain = store.createRoom({ clientId: "c2", nickname: "Guest Again" });
+    expect(createAgain.ok).toBe(false);
+    if (!createAgain.ok) {
+      expect(createAgain.code).toBe("client-already-in-room");
+      expect(createAgain.message).toBe("Client sudah berada di room lain.");
+    }
+
+    const otherRoom = requireRoom(store.createRoom({ clientId: "c3", nickname: "Other Host" }));
+    const rejoin = store.joinRoom({ roomCode: otherRoom.code, clientId: "c2", nickname: "Guest Again" });
+    expect(rejoin.ok).toBe(false);
+    if (!rejoin.ok) {
+      expect(rejoin.code).toBe("client-already-in-room");
+      expect(rejoin.message).toBe("Client sudah berada di room lain.");
+    }
   });
 });

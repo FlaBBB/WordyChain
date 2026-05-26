@@ -311,7 +311,6 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
         return { ok: true, room };
       }
 
-      clientRoomCodes.delete(input.clientId);
       if (player.status !== "eliminated") player.status = "disconnected";
       return { ok: true, room };
     },
