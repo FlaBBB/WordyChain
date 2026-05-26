@@ -1,5 +1,8 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
-import { createDictionaryValidator, normalizeWord } from "../src/index";
+import { createDictionaryValidator, loadDictionaryFromDirectory, normalizeWord } from "../src/index";
 
 describe("normalizeWord", () => {
   it("lowercases and trims Indonesian words", () => {
@@ -27,5 +30,40 @@ describe("dictionary validator", () => {
 
   it("rejects blocked words", () => {
     expect(validator.validateWord("angpau")).toEqual({ ok: false, reason: "blocked-word", word: "angpau" });
+  });
+
+  it("has returns false for blocked words even when accepted", () => {
+    expect(validator.has("angpau")).toBe(false);
+  });
+});
+
+describe("loadDictionaryFromDirectory", () => {
+  it("loads text dictionaries and reports normalized unique accepted metrics", async () => {
+    const root = await mkdtemp(join(tmpdir(), "wordychainid-dictionary-"));
+
+    try {
+      await mkdir(join(root, "accepted"));
+      await writeFile(
+        join(root, "accepted", "standard.txt"),
+        ["# comment", "", " BIRU ", "ékor", "ekor", "angpau"].join("\n"),
+        "utf8"
+      );
+      await writeFile(join(root, "accepted", "ignored.csv"), "csvword\n", "utf8");
+      await writeFile(join(root, "blocked.txt"), ["# blocked comment", "", "angpau"].join("\n"), "utf8");
+
+      const dictionary = await loadDictionaryFromDirectory(root);
+
+      expect(dictionary.validator.has("biru")).toBe(true);
+      expect(dictionary.validator.has("ekor")).toBe(true);
+      expect(dictionary.validator.has("csvword")).toBe(false);
+      expect(dictionary.validator.has("angpau")).toBe(false);
+      expect(dictionary.metrics).toEqual({
+        acceptedCount: 3,
+        blockedCount: 1,
+        estimatedBytes: "biruekorangpau".length * 2
+      });
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
   });
 });

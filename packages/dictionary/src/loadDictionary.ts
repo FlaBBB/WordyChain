@@ -1,5 +1,6 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { normalizeWord } from "./normalize";
 import { createDictionaryValidator } from "./validator";
 
 function parseWordFile(content: string): string[] {
@@ -20,7 +21,8 @@ export async function loadDictionaryFromDirectory(root: string) {
 
   const blockedWords = parseWordFile(await readFile(join(root, "blocked.txt"), "utf8"));
   const validator = createDictionaryValidator({ acceptedWords, blockedWords });
-  const estimatedBytes = Array.from(new Set(acceptedWords)).join("").length * 2;
+  const uniqueAcceptedWords = new Set(acceptedWords.map(normalizeWord).filter(Boolean));
+  const estimatedBytes = Array.from(uniqueAcceptedWords).join("").length * 2;
 
   return {
     validator,
