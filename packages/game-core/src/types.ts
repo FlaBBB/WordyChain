@@ -31,12 +31,19 @@ export type GameEvent =
       type: "word.rejected";
       playerId: string;
       word: string;
-      reason: string;
+      reason: WordRejectedReason;
       roundLivesRemaining: number;
     }
   | { type: "life.lost"; playerId: string; globalLives: number }
   | { type: "player.eliminated"; playerId: string }
   | { type: "match.finished"; winnerId: string };
+
+export type WordRejectedReason =
+  | "not-your-turn"
+  | "wrong-prefix"
+  | "repeated-word"
+  | "unknown-word"
+  | "turn-exhausted";
 
 export type RandomFn = () => number;
 export type WordAcceptsFn = (word: string) => boolean;

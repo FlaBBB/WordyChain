@@ -1,6 +1,6 @@
 import { ROUND_LIVES } from "@wordychainid/shared";
 import { chooseSuffixLength, getRequiredSuffix } from "./suffix";
-import type { GameEvent, MatchState, RandomFn, RoomSettings, WordAcceptsFn } from "./types";
+import type { GameEvent, MatchState, RandomFn, RoomSettings, WordAcceptsFn, WordRejectedReason } from "./types";
 
 interface CreateMatchInput {
   players: Array<{ id: string; nickname: string }>;
@@ -21,6 +21,16 @@ function nextAlivePlayerIndex(state: MatchState, fromIndex: number): number {
 
 function activePlayers(state: MatchState) {
   return state.players.filter((player) => !player.eliminated);
+}
+
+function finishIfOnlyOnePlayerRemains(state: MatchState, events: GameEvent[]): boolean {
+  const remaining = activePlayers(state);
+  if (remaining.length !== 1) return false;
+
+  const winnerId = remaining[0]?.id ?? "";
+  state.winnerId = winnerId;
+  events.push({ type: "match.finished", winnerId });
+  return true;
 }
 
 function buildTurn(
@@ -93,14 +103,33 @@ export function submitWord(
   }
 
   const word = input.word.trim().toLowerCase();
-  let reason = "";
+
+  if (nextState.currentTurn.roundLivesRemaining <= 0) {
+    return {
+      state: {
+        ...nextState,
+        currentTurn: { ...nextState.currentTurn, roundLivesRemaining: 0 }
+      },
+      events: [
+        {
+          type: "word.rejected",
+          playerId: input.playerId,
+          word,
+          reason: "turn-exhausted",
+          roundLivesRemaining: 0
+        }
+      ]
+    };
+  }
+
+  let reason: WordRejectedReason | undefined;
 
   if (!word.startsWith(nextState.currentTurn.requiredSuffix)) reason = "wrong-prefix";
   else if (nextState.usedWords.includes(word)) reason = "repeated-word";
   else if (!input.accepts(word)) reason = "unknown-word";
 
   if (reason) {
-    nextState.currentTurn.roundLivesRemaining -= 1;
+    nextState.currentTurn.roundLivesRemaining = Math.max(0, nextState.currentTurn.roundLivesRemaining - 1);
     return {
       state: nextState,
       events: [
@@ -133,6 +162,8 @@ export function failCurrentTurn(
   now: number,
   random: RandomFn
 ): { state: MatchState; events: GameEvent[] } {
+  if (state.winnerId) return { state, events: [] };
+
   const nextState: MatchState = structuredClone(state);
   const events: GameEvent[] = [];
   const playerIndex = nextState.players.findIndex((player) => player.id === nextState.currentTurn.playerId);
@@ -140,19 +171,17 @@ export function failCurrentTurn(
 
   if (!player) return { state: nextState, events };
 
-  player.globalLives -= 1;
-  events.push({ type: "life.lost", playerId: player.id, globalLives: player.globalLives });
+  if (!player.eliminated && player.globalLives > 0) {
+    player.globalLives = Math.max(0, player.globalLives - 1);
+    events.push({ type: "life.lost", playerId: player.id, globalLives: player.globalLives });
 
-  if (player.globalLives <= 0) {
-    player.eliminated = true;
-    events.push({ type: "player.eliminated", playerId: player.id });
+    if (player.globalLives === 0) {
+      player.eliminated = true;
+      events.push({ type: "player.eliminated", playerId: player.id });
+    }
   }
 
-  const remaining = activePlayers(nextState);
-  if (remaining.length === 1) {
-    const winnerId = remaining[0]?.id ?? "";
-    nextState.winnerId = winnerId;
-    events.push({ type: "match.finished", winnerId });
+  if (finishIfOnlyOnePlayerRemains(nextState, events)) {
     return { state: nextState, events };
   }
 
