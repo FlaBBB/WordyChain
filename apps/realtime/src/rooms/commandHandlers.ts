@@ -28,6 +28,7 @@ export interface CommandHandlerResult {
   events: ServerEvent[];
   roomCode?: string;
   snapshot?: RoomSnapshot;
+  kickedClientId?: string;
 }
 
 function commandError(
@@ -67,6 +68,7 @@ export function handleClientCommand(deps: CommandHandlerDeps, input: CommandHand
 
   if (command.type === "room.create") {
     const created = deps.roomStore.createRoom({ clientId: session.id, nickname: command.nickname });
+    if (!created.ok) return { events: [commandError(command.requestId, created.code, created.message)] };
     session.roomCode = created.room.code;
     return resultFromRoom(command.requestId, created.room.code, toRoomSnapshot(created.room));
   }
@@ -110,7 +112,10 @@ export function handleClientCommand(deps: CommandHandlerDeps, input: CommandHand
       playerId: command.playerId
     });
     if (!kicked.ok) return { events: [commandError(command.requestId, kicked.code, kicked.message)] };
-    return resultFromRoom(command.requestId, kicked.room.code, toRoomSnapshot(kicked.room));
+    return {
+      ...resultFromRoom(command.requestId, kicked.room.code, toRoomSnapshot(kicked.room)),
+      kickedClientId: command.playerId
+    };
   }
 
   if (command.type === "game.submitWord") {

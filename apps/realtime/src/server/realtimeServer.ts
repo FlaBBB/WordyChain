@@ -8,7 +8,12 @@ import {
 } from "uWebSockets.js";
 import type { ServerEvent } from "@wordychainid/shared";
 import type { RealtimeConfig } from "../config";
-import { handleClientCommand, parseCommand, type CommandHandlerDeps } from "../rooms/commandHandlers";
+import {
+  handleClientCommand,
+  parseCommand,
+  type CommandHandlerDeps,
+  type CommandHandlerResult
+} from "../rooms/commandHandlers";
 import { toRoomSnapshot } from "../rooms/roomStore";
 import { createClientSession, type ClientSession } from "./clientSession";
 
@@ -44,6 +49,7 @@ function parseJson(message: ArrayBuffer): unknown {
 export function createRealtimeServer(config: RealtimeConfig, deps: CommandHandlerDeps): RealtimeServer {
   let listenSocket: us_listen_socket | undefined;
   const app = App();
+  const clientSockets = new Map<string, WebSocket<SocketData>>();
 
   app
     .ws<SocketData>("/*", {
@@ -52,6 +58,7 @@ export function createRealtimeServer(config: RealtimeConfig, deps: CommandHandle
       idleTimeout: 60,
       open(ws) {
         ws.getUserData().session = createClientSession();
+        clientSockets.set(ws.getUserData().session.id, ws);
       },
       message(ws, message, isBinary) {
         if (isBinary) {
@@ -74,14 +81,48 @@ export function createRealtimeServer(config: RealtimeConfig, deps: CommandHandle
         }
 
         const previousRoomCode = ws.getUserData().session.roomCode;
-        const result = handleClientCommand(deps, {
-          session: ws.getUserData().session,
-          command: parsed.command
-        });
+        let result: CommandHandlerResult;
+        try {
+          result = handleClientCommand(deps, {
+            session: ws.getUserData().session,
+            command: parsed.command
+          });
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            "code" in error &&
+            typeof error.code === "string" &&
+            typeof error.message === "string"
+          ) {
+            send(ws, {
+              type: "command.error",
+              requestId: parsed.command.requestId,
+              code: error.code,
+              message: error.message
+            });
+            return;
+          }
+
+          throw error;
+        }
         const nextRoomCode = ws.getUserData().session.roomCode;
 
         if (previousRoomCode && previousRoomCode !== nextRoomCode) ws.unsubscribe(roomTopic(previousRoomCode));
         if (nextRoomCode && !ws.isSubscribed(roomTopic(nextRoomCode))) ws.subscribe(roomTopic(nextRoomCode));
+
+        if (result.kickedClientId) {
+          const kickedSocket = clientSockets.get(result.kickedClientId);
+          const kickedRoomCode = kickedSocket?.getUserData().session.roomCode;
+          if (kickedSocket && kickedRoomCode) {
+            kickedSocket.unsubscribe(roomTopic(kickedRoomCode));
+            delete kickedSocket.getUserData().session.roomCode;
+            send(kickedSocket, {
+              type: "command.error",
+              code: "kicked",
+              message: "Anda dikeluarkan dari room."
+            });
+          }
+        }
 
         for (const event of result.events) {
           if (event.type === "room.snapshot" && result.roomCode) publishRoom(app, result.roomCode, event);
@@ -89,8 +130,10 @@ export function createRealtimeServer(config: RealtimeConfig, deps: CommandHandle
         }
       },
       close(ws) {
-        const room = deps.roomStore.getRoomForClient(ws.getUserData().session.id);
-        const left = deps.roomStore.leaveRoom({ clientId: ws.getUserData().session.id });
+        const clientId = ws.getUserData().session.id;
+        clientSockets.delete(clientId);
+        const room = deps.roomStore.getRoomForClient(clientId);
+        const left = deps.roomStore.leaveRoom({ clientId });
         if (left.ok) {
           publishRoom(app, left.room.code, { type: "room.snapshot", room: toRoomSnapshot(left.room) });
         } else if (room) {

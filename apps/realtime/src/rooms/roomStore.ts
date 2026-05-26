@@ -34,7 +34,7 @@ export type RoomSettingsPatch = { [Key in keyof RoomSettings]?: RoomSettings[Key
 export type RoomResult = { ok: true; room: Room } | { ok: false; code: string; message: string };
 
 export interface RoomStore {
-  createRoom(input: { clientId: string; nickname: string }): { room: Room };
+  createRoom(input: { clientId: string; nickname: string }): RoomResult;
   joinRoom(input: { roomCode: string; clientId: string; nickname: string }): RoomResult;
   updateSettings(input: { roomCode: string; clientId: string; settings: RoomSettingsPatch }): RoomResult;
   startMatch(input: { roomCode: string; clientId: string }): RoomResult;
@@ -139,10 +139,38 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
     throw new Error("Unable to allocate a unique room code.");
   }
 
+  function getAssignedRoom(clientId: string): Room | undefined {
+    const roomCode = clientRoomCodes.get(clientId);
+    if (!roomCode) return undefined;
+
+    const room = rooms.get(roomCode);
+    if (!room) {
+      clientRoomCodes.delete(clientId);
+      return undefined;
+    }
+
+    return room;
+  }
+
+  function ensureMembership(room: Room, clientId: string): RoomResult | null {
+    return getAssignedRoom(clientId)?.code === room.code ? null : error("not-in-room", "Client belum berada di room.");
+  }
+
+  function reassignLobbyHost(room: Room): void {
+    if (room.phase !== "lobby" || room.players.length === 0) return;
+
+    const nextHost = room.players[0];
+    if (!nextHost) return;
+    room.hostId = nextHost.id;
+    for (const player of room.players) {
+      player.isHost = player.id === nextHost.id;
+    }
+  }
+
   return {
     createRoom(input) {
-      if (clientRoomCodes.has(input.clientId)) {
-        throw new Error("Client sudah berada di room lain.");
+      if (getAssignedRoom(input.clientId)) {
+        return error("client-already-in-room", "Client sudah berada di room lain.");
       }
 
       const code = createUniqueRoomCode();
@@ -157,11 +185,11 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
 
       rooms.set(code, room);
       clientRoomCodes.set(input.clientId, code);
-      return { room };
+      return { ok: true, room };
     },
 
     joinRoom(input) {
-      if (clientRoomCodes.has(input.clientId)) {
+      if (getAssignedRoom(input.clientId)) {
         return error("client-already-in-room", "Client sudah berada di room lain.");
       }
 
@@ -181,6 +209,8 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
     updateSettings(input) {
       const room = rooms.get(input.roomCode);
       if (!room) return error("room-not-found", "Room tidak ditemukan.");
+      const membershipError = ensureMembership(room, input.clientId);
+      if (membershipError) return membershipError;
       if (room.hostId !== input.clientId) return error("not-host", "Hanya host yang bisa mengubah pengaturan.");
       if (room.phase !== "lobby") return error("settings-locked", "Pengaturan sudah dikunci.");
 
@@ -195,6 +225,8 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
     startMatch(input) {
       const room = rooms.get(input.roomCode);
       if (!room) return error("room-not-found", "Room tidak ditemukan.");
+      const membershipError = ensureMembership(room, input.clientId);
+      if (membershipError) return membershipError;
       if (room.hostId !== input.clientId) return error("not-host", "Hanya host yang bisa memulai.");
       if (room.phase !== "lobby") return error("match-started", "Permainan sudah dimulai.");
       if (room.players.length < 2) return error("not-enough-players", "Minimal 2 pemain.");
@@ -214,6 +246,8 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
     kickPlayer(input) {
       const room = rooms.get(input.roomCode);
       if (!room) return error("room-not-found", "Room tidak ditemukan.");
+      const membershipError = ensureMembership(room, input.clientId);
+      if (membershipError) return membershipError;
       if (room.hostId !== input.clientId) return error("not-host", "Hanya host yang bisa mengeluarkan pemain.");
       if (room.phase !== "lobby") return error("match-started", "Permainan sudah dimulai.");
       if (input.playerId === room.hostId) return error("cannot-kick-host", "Host tidak bisa dikeluarkan.");
@@ -229,6 +263,8 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
     submitWord(input) {
       const room = rooms.get(input.roomCode);
       if (!room) return error("room-not-found", "Room tidak ditemukan.");
+      const membershipError = ensureMembership(room, input.clientId);
+      if (membershipError) return membershipError;
       if (room.phase !== "playing" || !room.match) return error("match-not-started", "Permainan belum dimulai.");
 
       const result = submitMatchWord(room.match, {
@@ -252,15 +288,29 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
     },
 
     leaveRoom(input) {
-      const roomCode = clientRoomCodes.get(input.clientId);
-      if (!roomCode) return error("room-not-found", "Room tidak ditemukan.");
-
-      const room = rooms.get(roomCode);
+      const room = getAssignedRoom(input.clientId);
       if (!room) return error("room-not-found", "Room tidak ditemukan.");
 
       const player = findPlayer(room, input.clientId);
-      if (player && player.status !== "eliminated") player.status = "disconnected";
-      clientRoomCodes.delete(input.clientId);
+      if (!player) {
+        clientRoomCodes.delete(input.clientId);
+        return error("room-not-found", "Room tidak ditemukan.");
+      }
+
+      if (room.phase === "lobby") {
+        clientRoomCodes.delete(input.clientId);
+        room.players = room.players.filter((candidate) => candidate.id !== input.clientId);
+
+        if (room.players.length === 0) {
+          rooms.delete(room.code);
+          return { ok: true, room };
+        }
+
+        if (room.hostId === input.clientId) reassignLobbyHost(room);
+        return { ok: true, room };
+      }
+
+      if (player.status !== "eliminated") player.status = "disconnected";
       return { ok: true, room };
     },
 
@@ -269,8 +319,7 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
     },
 
     getRoomForClient(clientId) {
-      const roomCode = clientRoomCodes.get(clientId);
-      return roomCode ? rooms.get(roomCode) : undefined;
+      return getAssignedRoom(clientId);
     }
   };
 }

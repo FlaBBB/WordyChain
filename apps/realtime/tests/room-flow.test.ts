@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { createRoomStore, toRoomSnapshot } from "../src/rooms/roomStore";
+import { createRoomStore, toRoomSnapshot, type RoomResult } from "../src/rooms/roomStore";
+
+function requireRoom(result: RoomResult) {
+  if (!result.ok) throw new Error(result.message);
+  return result.room;
+}
 
 describe("room store", () => {
   it("creates a host room and rejects duplicate nicknames", () => {
     const store = createRoomStore({ now: () => 1_000, randomCode: () => "ABC123", random: () => 0 });
-    const created = store.createRoom({ clientId: "c1", nickname: "Host" });
+    const created = requireRoom(store.createRoom({ clientId: "c1", nickname: "Host" }));
 
-    expect(created.room.code).toBe("ABC123");
-    expect(created.room.hostId).toBe("c1");
-    expect(created.room.players).toEqual([
-      { id: "c1", nickname: "Host", status: "connected", isHost: true }
-    ]);
+    expect(created.code).toBe("ABC123");
+    expect(created.hostId).toBe("c1");
+    expect(created.players).toEqual([{ id: "c1", nickname: "Host", status: "connected", isHost: true }]);
 
     const duplicate = store.joinRoom({ roomCode: "ABC123", clientId: "c2", nickname: "host" });
     expect(duplicate.ok).toBe(false);
@@ -19,7 +22,7 @@ describe("room store", () => {
 
   it("locks settings after match start", () => {
     const store = createRoomStore({ now: () => 1_000, randomCode: () => "ABC123", random: () => 0 });
-    store.createRoom({ clientId: "c1", nickname: "Host" });
+    requireRoom(store.createRoom({ clientId: "c1", nickname: "Host" }));
     store.joinRoom({ roomCode: "ABC123", clientId: "c2", nickname: "Guest" });
 
     const started = store.startMatch({ roomCode: "ABC123", clientId: "c1" });
@@ -32,11 +35,11 @@ describe("room store", () => {
 
   it("requires host privileges and at least two players to start", () => {
     const store = createRoomStore({ now: () => 1_000, randomCode: () => "ABC123", random: () => 0 });
-    store.createRoom({ clientId: "c1", nickname: "Host" });
+    requireRoom(store.createRoom({ clientId: "c1", nickname: "Host" }));
 
     const guestStart = store.startMatch({ roomCode: "ABC123", clientId: "c2" });
     expect(guestStart.ok).toBe(false);
-    if (!guestStart.ok) expect(guestStart.code).toBe("not-host");
+    if (!guestStart.ok) expect(guestStart.code).toBe("not-in-room");
 
     const hostStart = store.startMatch({ roomCode: "ABC123", clientId: "c1" });
     expect(hostStart.ok).toBe(false);
@@ -45,7 +48,7 @@ describe("room store", () => {
 
   it("lets the host kick a lobby guest", () => {
     const store = createRoomStore({ now: () => 1_000, randomCode: () => "ABC123", random: () => 0 });
-    store.createRoom({ clientId: "c1", nickname: "Host" });
+    requireRoom(store.createRoom({ clientId: "c1", nickname: "Host" }));
     store.joinRoom({ roomCode: "ABC123", clientId: "c2", nickname: "Guest" });
 
     const kicked = store.kickPlayer({ roomCode: "ABC123", clientId: "c1", playerId: "c2" });
@@ -57,7 +60,7 @@ describe("room store", () => {
 
   it("maps playing rooms to snapshots with the current turn id", () => {
     const store = createRoomStore({ now: () => 1_000, randomCode: () => "ABC123", random: () => 0 });
-    store.createRoom({ clientId: "c1", nickname: "Host" });
+    requireRoom(store.createRoom({ clientId: "c1", nickname: "Host" }));
     store.joinRoom({ roomCode: "ABC123", clientId: "c2", nickname: "Guest" });
 
     const started = store.startMatch({ roomCode: "ABC123", clientId: "c1" });
@@ -77,56 +80,71 @@ describe("room store", () => {
   it("rejects a client joining a second room and resolves its room lookup unambiguously", () => {
     let nextCode = "ROOMA";
     const store = createRoomStore({ now: () => 1_000, randomCode: () => nextCode, random: () => 0 });
-    const first = store.createRoom({ clientId: "c1", nickname: "Host A" });
+    const first = requireRoom(store.createRoom({ clientId: "c1", nickname: "Host A" }));
 
     nextCode = "ROOMB";
-    const second = store.createRoom({ clientId: "c2", nickname: "Host B" });
+    const second = requireRoom(store.createRoom({ clientId: "c2", nickname: "Host B" }));
 
-    const joined = store.joinRoom({ roomCode: second.room.code, clientId: "c1", nickname: "Guest A" });
+    const joined = store.joinRoom({ roomCode: second.code, clientId: "c1", nickname: "Guest A" });
     expect(joined.ok).toBe(false);
     if (!joined.ok) {
       expect(joined.code).toBe("client-already-in-room");
       expect(joined.message).toBe("Client sudah berada di room lain.");
     }
 
-    expect(store.getRoomForClient("c1")?.code).toBe(first.room.code);
-    expect(store.getRoomForClient("c2")?.code).toBe(second.room.code);
+    expect(store.getRoomForClient("c1")?.code).toBe(first.code);
+    expect(store.getRoomForClient("c2")?.code).toBe(second.code);
   });
 
   it("rejects creating a second room for the same client", () => {
     let nextCode = "ROOMA";
     const store = createRoomStore({ now: () => 1_000, randomCode: () => nextCode, random: () => 0 });
-    store.createRoom({ clientId: "c1", nickname: "Host A" });
+    requireRoom(store.createRoom({ clientId: "c1", nickname: "Host A" }));
 
     nextCode = "ROOMB";
+    const second = store.createRoom({ clientId: "c1", nickname: "Host B" });
 
-    expect(() => store.createRoom({ clientId: "c1", nickname: "Host B" })).toThrowErrorMatchingInlineSnapshot(`
-      [Error: Client sudah berada di room lain.]
-    `);
+    expect(second.ok).toBe(false);
+    if (!second.ok) {
+      expect(second.code).toBe("client-already-in-room");
+      expect(second.message).toBe("Client sudah berada di room lain.");
+    }
   });
 
   it("leaves only the caller's actual room", () => {
     let nextCode = "ROOMA";
     const store = createRoomStore({ now: () => 1_000, randomCode: () => nextCode, random: () => 0 });
-    const first = store.createRoom({ clientId: "c1", nickname: "Host A" });
-    store.joinRoom({ roomCode: first.room.code, clientId: "c3", nickname: "Guest A" });
+    const first = requireRoom(store.createRoom({ clientId: "c1", nickname: "Host A" }));
+    store.joinRoom({ roomCode: first.code, clientId: "c3", nickname: "Guest A" });
 
     nextCode = "ROOMB";
-    const second = store.createRoom({ clientId: "c2", nickname: "Host B" });
-    store.joinRoom({ roomCode: second.room.code, clientId: "c4", nickname: "Guest B" });
+    const second = requireRoom(store.createRoom({ clientId: "c2", nickname: "Host B" }));
+    store.joinRoom({ roomCode: second.code, clientId: "c4", nickname: "Guest B" });
 
     const left = store.leaveRoom({ clientId: "c4" });
     expect(left.ok).toBe(true);
     if (!left.ok) throw new Error("guest should leave their room");
 
-    expect(left.room.code).toBe(second.room.code);
-    expect(store.getRoom(first.room.code)?.players).toEqual([
+    expect(left.room.code).toBe(second.code);
+    expect(store.getRoom(first.code)?.players).toEqual([
       { id: "c1", nickname: "Host A", status: "connected", isHost: true },
       { id: "c3", nickname: "Guest A", status: "connected", isHost: false }
     ]);
-    expect(store.getRoom(second.room.code)?.players).toEqual([
-      { id: "c2", nickname: "Host B", status: "connected", isHost: true },
-      { id: "c4", nickname: "Guest B", status: "disconnected", isHost: false }
+    expect(store.getRoom(second.code)?.players).toEqual([
+      { id: "c2", nickname: "Host B", status: "connected", isHost: true }
     ]);
+  });
+
+  it("reassigns the lobby host when the current host leaves", () => {
+    const store = createRoomStore({ now: () => 1_000, randomCode: () => "ROOMA", random: () => 0 });
+    const created = requireRoom(store.createRoom({ clientId: "c1", nickname: "Host A" }));
+    store.joinRoom({ roomCode: created.code, clientId: "c2", nickname: "Guest A" });
+
+    const left = store.leaveRoom({ clientId: "c1" });
+    expect(left.ok).toBe(true);
+    if (!left.ok) throw new Error("host should leave their room");
+
+    expect(left.room.hostId).toBe("c2");
+    expect(left.room.players).toEqual([{ id: "c2", nickname: "Guest A", status: "connected", isHost: true }]);
   });
 });
