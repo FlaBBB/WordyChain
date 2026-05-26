@@ -111,6 +111,18 @@ describe("room store", () => {
     }
   });
 
+  it("returns an error when room code allocation is exhausted", () => {
+    const store = createRoomStore({ now: () => 1_000, randomCode: () => "ROOMA", random: () => 0 });
+    requireRoom(store.createRoom({ clientId: "c1", nickname: "Host A" }));
+
+    const created = store.createRoom({ clientId: "c2", nickname: "Host B" });
+    expect(created.ok).toBe(false);
+    if (!created.ok) {
+      expect(created.code).toBe("room-code-exhausted");
+      expect(created.message).toBe("Tidak dapat membuat kode room unik.");
+    }
+  });
+
   it("leaves only the caller's actual room", () => {
     let nextCode = "ROOMA";
     const store = createRoomStore({ now: () => 1_000, randomCode: () => nextCode, random: () => 0 });
@@ -146,5 +158,23 @@ describe("room store", () => {
 
     expect(left.room.hostId).toBe("c2");
     expect(left.room.players).toEqual([{ id: "c2", nickname: "Guest A", status: "connected", isHost: true }]);
+  });
+
+  it("clears membership when a player leaves during a match", () => {
+    let nextCode = "ROOMA";
+    const store = createRoomStore({ now: () => 1_000, randomCode: () => nextCode, random: () => 0 });
+    const created = requireRoom(store.createRoom({ clientId: "c1", nickname: "Host" }));
+    store.joinRoom({ roomCode: created.code, clientId: "c2", nickname: "Guest" });
+    const started = store.startMatch({ roomCode: created.code, clientId: "c1" });
+    if (!started.ok) throw new Error("match should start");
+
+    const left = store.leaveRoom({ clientId: "c2" });
+    expect(left.ok).toBe(true);
+    if (!left.ok) throw new Error("guest should leave the active room");
+
+    expect(store.getRoomForClient("c2")).toBeUndefined();
+    nextCode = "ROOMB";
+    const rejoin = store.createRoom({ clientId: "c2", nickname: "Guest Again" });
+    expect(rejoin.ok).toBe(true);
   });
 });

@@ -131,12 +131,12 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
   const clientRoomCodes = new Map<string, string>();
   const random = deps.random ?? Math.random;
 
-  function createUniqueRoomCode(): string {
+  function createUniqueRoomCode(): string | undefined {
     for (let attempts = 0; attempts < 10; attempts += 1) {
       const code = deps.randomCode();
       if (!rooms.has(code)) return code;
     }
-    throw new Error("Unable to allocate a unique room code.");
+    return undefined;
   }
 
   function getAssignedRoom(clientId: string): Room | undefined {
@@ -174,6 +174,7 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
       }
 
       const code = createUniqueRoomCode();
+      if (!code) return error("room-code-exhausted", "Tidak dapat membuat kode room unik.");
       const room: Room = {
         code,
         hostId: input.clientId,
@@ -310,6 +311,7 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
         return { ok: true, room };
       }
 
+      clientRoomCodes.delete(input.clientId);
       if (player.status !== "eliminated") player.status = "disconnected";
       return { ok: true, room };
     },
