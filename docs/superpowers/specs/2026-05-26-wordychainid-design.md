@@ -27,6 +27,16 @@ Mobile browsers are blocked in v1. The minimum supported viewport is 1024x768. U
 
 A match starts with a server-generated starter word. The server chooses the first active player and randomly selects a required suffix from the starter word. The active player must submit a valid Indonesian word that starts with the required suffix and has not already been used in the match.
 
+After each accepted word, that accepted word becomes the source word for the next required suffix. For example:
+
+```text
+p1 submits: biru
+server sets next suffix: u
+p2 submits: uang
+server sets next suffix: ang
+p3 submits: angpau
+```
+
 Mode suffix ranges:
 
 - Easy: 1 to 2 characters
@@ -243,4 +253,3 @@ End-to-end tests:
 - Persistent match history
 - Multi-instance realtime scaling
 - Redis or PostgreSQL runtime dependencies
-
