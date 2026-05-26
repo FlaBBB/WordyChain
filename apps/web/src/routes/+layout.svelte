@@ -1,13 +1,23 @@
 <script lang="ts">
   import { browser } from "$app/environment";
   import { onMount } from "svelte";
-  import { isSupportedDesktopViewport } from "$lib/viewport";
+  import { isBlockedMobileDevice, isSupportedDesktopViewport } from "$lib/viewport";
 
   let isSupported = true;
 
   function updateViewportSupport(): void {
     if (!browser) return;
-    isSupported = isSupportedDesktopViewport(window.innerWidth, window.innerHeight);
+
+    const hasCoarsePointer = window.matchMedia("(pointer: coarse)").matches;
+    const hasHover = window.matchMedia("(hover: hover)").matches;
+    const isBlockedDevice = isBlockedMobileDevice({
+      hasCoarsePointer,
+      hasHover,
+      maxTouchPoints: navigator.maxTouchPoints,
+      userAgent: navigator.userAgent
+    });
+
+    isSupported = !isBlockedDevice && isSupportedDesktopViewport(window.innerWidth, window.innerHeight);
   }
 
   onMount(() => {
