@@ -1,0 +1,165 @@
+import { ROUND_LIVES } from "@wordychainid/shared";
+import { chooseSuffixLength, getRequiredSuffix } from "./suffix";
+import type { GameEvent, MatchState, RandomFn, RoomSettings, WordAcceptsFn } from "./types";
+
+interface CreateMatchInput {
+  players: Array<{ id: string; nickname: string }>;
+  settings: RoomSettings;
+  starterWord: string;
+  now: number;
+  random: RandomFn;
+}
+
+function nextAlivePlayerIndex(state: MatchState, fromIndex: number): number {
+  for (let offset = 1; offset <= state.players.length; offset += 1) {
+    const index = (fromIndex + offset) % state.players.length;
+    if (!state.players[index]?.eliminated) return index;
+  }
+
+  return fromIndex;
+}
+
+function activePlayers(state: MatchState) {
+  return state.players.filter((player) => !player.eliminated);
+}
+
+function buildTurn(
+  state: MatchState,
+  playerIndex: number,
+  word: string,
+  now: number,
+  random: RandomFn
+) {
+  const length = chooseSuffixLength({
+    mode: state.settings.mode,
+    word,
+    turnNumber: state.usedWords.length,
+    random
+  });
+
+  return {
+    playerId: state.players[playerIndex]?.id ?? state.players[0]?.id ?? "",
+    requiredSuffix: getRequiredSuffix(word, length),
+    previousWord: word,
+    roundLivesRemaining: ROUND_LIVES,
+    endsAt: now + state.settings.turnTimerSeconds * 1000
+  };
+}
+
+export function createMatch(input: CreateMatchInput): MatchState {
+  const players = input.players.map((player) => ({
+    ...player,
+    globalLives: input.settings.globalLives,
+    eliminated: false
+  }));
+  const state: MatchState = {
+    settings: input.settings,
+    players,
+    usedWords: [input.starterWord],
+    previousWord: input.starterWord,
+    turnIndex: 0,
+    currentTurn: {
+      playerId: players[0]?.id ?? "",
+      requiredSuffix: "",
+      previousWord: input.starterWord,
+      roundLivesRemaining: ROUND_LIVES,
+      endsAt: input.now + input.settings.turnTimerSeconds * 1000
+    }
+  };
+
+  state.currentTurn = buildTurn(state, 0, input.starterWord, input.now, input.random);
+  return state;
+}
+
+export function submitWord(
+  state: MatchState,
+  input: { playerId: string; word: string; now: number; accepts: WordAcceptsFn; random?: RandomFn }
+): { state: MatchState; events: GameEvent[] } {
+  const random = input.random ?? Math.random;
+  const nextState: MatchState = structuredClone(state);
+
+  if (nextState.winnerId || input.playerId !== nextState.currentTurn.playerId) {
+    return {
+      state: nextState,
+      events: [
+        {
+          type: "word.rejected",
+          playerId: input.playerId,
+          word: input.word,
+          reason: "not-your-turn",
+          roundLivesRemaining: nextState.currentTurn.roundLivesRemaining
+        }
+      ]
+    };
+  }
+
+  const word = input.word.trim().toLowerCase();
+  let reason = "";
+
+  if (!word.startsWith(nextState.currentTurn.requiredSuffix)) reason = "wrong-prefix";
+  else if (nextState.usedWords.includes(word)) reason = "repeated-word";
+  else if (!input.accepts(word)) reason = "unknown-word";
+
+  if (reason) {
+    nextState.currentTurn.roundLivesRemaining -= 1;
+    return {
+      state: nextState,
+      events: [
+        {
+          type: "word.rejected",
+          playerId: input.playerId,
+          word,
+          reason,
+          roundLivesRemaining: nextState.currentTurn.roundLivesRemaining
+        }
+      ]
+    };
+  }
+
+  nextState.usedWords.push(word);
+  nextState.previousWord = word;
+  const currentPlayerIndex = nextState.players.findIndex((player) => player.id === input.playerId);
+  const nextIndex = nextAlivePlayerIndex(nextState, currentPlayerIndex);
+  nextState.turnIndex = nextIndex;
+  nextState.currentTurn = buildTurn(nextState, nextIndex, word, input.now, random);
+
+  return {
+    state: nextState,
+    events: [{ type: "word.accepted", playerId: input.playerId, word, nextSuffix: nextState.currentTurn.requiredSuffix }]
+  };
+}
+
+export function failCurrentTurn(
+  state: MatchState,
+  now: number,
+  random: RandomFn = Math.random
+): { state: MatchState; events: GameEvent[] } {
+  const nextState: MatchState = structuredClone(state);
+  const events: GameEvent[] = [];
+  const playerIndex = nextState.players.findIndex((player) => player.id === nextState.currentTurn.playerId);
+  const player = nextState.players[playerIndex];
+
+  if (!player) return { state: nextState, events };
+
+  player.globalLives -= 1;
+  events.push({ type: "life.lost", playerId: player.id, globalLives: player.globalLives });
+
+  if (player.globalLives <= 0) {
+    player.eliminated = true;
+    events.push({ type: "player.eliminated", playerId: player.id });
+  }
+
+  const remaining = activePlayers(nextState);
+  if (remaining.length === 1) {
+    const winnerId = remaining[0]?.id ?? "";
+    nextState.winnerId = winnerId;
+    events.push({ type: "match.finished", winnerId });
+    return { state: nextState, events };
+  }
+
+  const nextIndex = nextAlivePlayerIndex(nextState, playerIndex);
+  nextState.turnIndex = nextIndex;
+  nextState.currentTurn = buildTurn(nextState, nextIndex, nextState.previousWord, now, random);
+
+  return { state: nextState, events };
+}

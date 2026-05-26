@@ -1,0 +1,43 @@
+import type { GameMode, RoomSettings } from "@wordychainid/shared";
+
+export interface GamePlayer {
+  id: string;
+  nickname: string;
+  globalLives: number;
+  eliminated: boolean;
+}
+
+export interface MatchTurn {
+  playerId: string;
+  requiredSuffix: string;
+  previousWord: string;
+  roundLivesRemaining: number;
+  endsAt: number;
+}
+
+export interface MatchState {
+  settings: RoomSettings;
+  players: GamePlayer[];
+  usedWords: string[];
+  previousWord: string;
+  currentTurn: MatchTurn;
+  turnIndex: number;
+  winnerId?: string;
+}
+
+export type GameEvent =
+  | { type: "word.accepted"; playerId: string; word: string; nextSuffix: string }
+  | {
+      type: "word.rejected";
+      playerId: string;
+      word: string;
+      reason: string;
+      roundLivesRemaining: number;
+    }
+  | { type: "life.lost"; playerId: string; globalLives: number }
+  | { type: "player.eliminated"; playerId: string }
+  | { type: "match.finished"; winnerId: string };
+
+export type RandomFn = () => number;
+export type WordAcceptsFn = (word: string) => boolean;
+export type { GameMode, RoomSettings };
