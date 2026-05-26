@@ -1,0 +1,20 @@
+{
+  "name": "wordychainid",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "pnpm -r lint",
+    "dev:web": "pnpm --filter @wordychainid/web dev",
+    "dev:realtime": "pnpm --filter @wordychainid/realtime dev",
+    "dev": "pnpm --parallel dev"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0",
+    "vitest": "^2.0.0"
+  },
+  "packageManager": "pnpm@9.0.0"
+}
