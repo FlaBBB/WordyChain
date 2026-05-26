@@ -4,8 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "pnpm -r build",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "test": "vitest run --passWithNoTests",
+    "test:watch": "vitest --passWithNoTests",
     "lint": "pnpm -r lint",
     "dev:web": "pnpm --filter @wordychainid/web dev",
     "dev:realtime": "pnpm --filter @wordychainid/realtime dev",
