@@ -1,6 +1,14 @@
 import { ROUND_LIVES } from "@wordychainid/shared";
 import { chooseSuffixLength, getRequiredSuffix } from "./suffix";
-import type { GameEvent, MatchState, RandomFn, RoomSettings, WordAcceptsFn, WordRejectedReason } from "./types";
+import type {
+  FailCurrentTurnInput,
+  GameEvent,
+  MatchState,
+  RandomFn,
+  RoomSettings,
+  WordAcceptsFn,
+  WordRejectedReason
+} from "./types";
 
 interface CreateMatchInput {
   players: Array<{ id: string; nickname: string }>;
@@ -159,10 +167,12 @@ export function submitWord(
 
 export function failCurrentTurn(
   state: MatchState,
-  now: number,
-  random: RandomFn
+  input: FailCurrentTurnInput
 ): { state: MatchState; events: GameEvent[] } {
   if (state.winnerId) return { state, events: [] };
+  if (input.expectedTurn.playerId !== state.currentTurn.playerId) return { state, events: [] };
+  if (input.expectedTurn.endsAt !== state.currentTurn.endsAt) return { state, events: [] };
+  if (input.now < state.currentTurn.endsAt) return { state, events: [] };
 
   const nextState: MatchState = structuredClone(state);
   const events: GameEvent[] = [];
@@ -187,7 +197,7 @@ export function failCurrentTurn(
 
   const nextIndex = nextAlivePlayerIndex(nextState, playerIndex);
   nextState.turnIndex = nextIndex;
-  nextState.currentTurn = buildTurn(nextState, nextIndex, nextState.previousWord, now, random);
+  nextState.currentTurn = buildTurn(nextState, nextIndex, nextState.previousWord, input.now, input.random);
 
   return { state: nextState, events };
 }

@@ -1,8 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { createMatch, failCurrentTurn, submitWord } from "../src/index";
+import type { MatchState } from "../src/index";
 
 const accepts = (word: string) => ["biru", "uang", "angpau"].includes(word);
 const settings = { mode: "medium", maxPlayers: 8, globalLives: 3, turnTimerSeconds: 15 } as const;
+const failCurrent = (match: MatchState, now = match.currentTurn.endsAt, random = () => 0) =>
+  failCurrentTurn(match, {
+    expectedTurn: {
+      playerId: match.currentTurn.playerId,
+      endsAt: match.currentTurn.endsAt
+    },
+    now,
+    random
+  });
 
 describe("game core", () => {
   it("uses accepted words as the next suffix source", () => {
@@ -91,7 +101,7 @@ describe("game core", () => {
       random: () => 0
     });
 
-    const result = failCurrentTurn(match, 2_000, () => 0.99);
+    const result = failCurrent(match, match.currentTurn.endsAt, () => 0.99);
 
     expect(result.state.currentTurn.playerId).toBe("p2");
     expect(result.state.currentTurn.requiredSuffix).toBe("iru");
@@ -174,7 +184,7 @@ describe("game core", () => {
       players: match.players.map((player) => (player.id === "p1" ? { ...player, globalLives: 1 } : player))
     };
 
-    const result = failCurrentTurn(nearlyEliminated, 2_000, () => 0);
+    const result = failCurrent(nearlyEliminated);
 
     expect(result.state.players[0]).toMatchObject({ id: "p1", globalLives: 0, eliminated: true });
     expect(result.events).toContainEqual({ type: "life.lost", playerId: "p1", globalLives: 0 });
@@ -197,7 +207,7 @@ describe("game core", () => {
       players: match.players.map((player) => (player.id === "p1" ? { ...player, globalLives: 1 } : player))
     };
 
-    const result = failCurrentTurn(nearlyFinished, 2_000, () => 0);
+    const result = failCurrent(nearlyFinished);
 
     expect(result.state.winnerId).toBe("p2");
     expect(result.events).toContainEqual({ type: "match.finished", winnerId: "p2" });
@@ -214,18 +224,66 @@ describe("game core", () => {
       now: 1_000,
       random: () => 0
     });
-    const finished = failCurrentTurn(
-      {
-        ...match,
-        players: match.players.map((player) => (player.id === "p1" ? { ...player, globalLives: 1 } : player))
-      },
-      2_000,
-      () => 0
-    ).state;
+    const finished = failCurrent({
+      ...match,
+      players: match.players.map((player) => (player.id === "p1" ? { ...player, globalLives: 1 } : player))
+    }).state;
 
-    const result = failCurrentTurn(finished, 3_000, () => 0.99);
+    const result = failCurrent(finished, finished.currentTurn.endsAt, () => 0.99);
 
     expect(result.state).toEqual(finished);
+    expect(result.events).toEqual([]);
+  });
+
+  it("ignores timer failure before the current turn expires", () => {
+    const match = createMatch({
+      players: [
+        { id: "p1", nickname: "A" },
+        { id: "p2", nickname: "B" },
+        { id: "p3", nickname: "C" }
+      ],
+      settings,
+      starterWord: "biru",
+      now: 1_000,
+      random: () => 0
+    });
+
+    const result = failCurrentTurn(match, {
+      expectedTurn: {
+        playerId: match.currentTurn.playerId,
+        endsAt: match.currentTurn.endsAt
+      },
+      now: match.currentTurn.endsAt - 1,
+      random: () => 0
+    });
+
+    expect(result.state).toEqual(match);
+    expect(result.events).toEqual([]);
+  });
+
+  it("ignores timer failure with the wrong expected player", () => {
+    const match = createMatch({
+      players: [
+        { id: "p1", nickname: "A" },
+        { id: "p2", nickname: "B" },
+        { id: "p3", nickname: "C" }
+      ],
+      settings,
+      starterWord: "biru",
+      now: 1_000,
+      random: () => 0
+    });
+
+    const result = failCurrentTurn(match, {
+      expectedTurn: {
+        playerId: "p2",
+        endsAt: match.currentTurn.endsAt
+      },
+      now: match.currentTurn.endsAt,
+      random: () => 0
+    });
+
+    expect(result.state).toEqual(match);
     expect(result.events).toEqual([]);
   });
 
@@ -246,7 +304,7 @@ describe("game core", () => {
       players: match.players.map((player) => (player.id === "p1" ? { ...player, globalLives: 0, eliminated: true } : player))
     };
 
-    const result = failCurrentTurn(alreadyEliminated, 2_000, () => 0);
+    const result = failCurrent(alreadyEliminated);
 
     expect(result.state.players[0]).toMatchObject({ id: "p1", globalLives: 0, eliminated: true });
     expect(result.events).toEqual([]);
@@ -270,9 +328,44 @@ describe("game core", () => {
       players: match.players.map((player) => (player.id === "p2" ? { ...player, globalLives: 0, eliminated: true } : player))
     };
 
-    const result = failCurrentTurn(withEliminatedNextPlayer, 2_000, () => 0);
+    const result = failCurrent(withEliminatedNextPlayer);
 
     expect(result.state.currentTurn.playerId).toBe("p3");
     expect(result.state.turnIndex).toBe(2);
+  });
+
+  it("ignores a stale duplicate timer after the turn has advanced", () => {
+    const match = createMatch({
+      players: [
+        { id: "p1", nickname: "A" },
+        { id: "p2", nickname: "B" },
+        { id: "p3", nickname: "C" }
+      ],
+      settings,
+      starterWord: "biru",
+      now: 1_000,
+      random: () => 0
+    });
+    const initialTurn = {
+      playerId: match.currentTurn.playerId,
+      endsAt: match.currentTurn.endsAt
+    };
+    const first = failCurrentTurn(match, {
+      expectedTurn: initialTurn,
+      now: initialTurn.endsAt,
+      random: () => 0
+    });
+    const nextPlayerBeforeDuplicate = first.state.players.find((player) => player.id === first.state.currentTurn.playerId);
+
+    const duplicate = failCurrentTurn(first.state, {
+      expectedTurn: initialTurn,
+      now: initialTurn.endsAt,
+      random: () => 0.99
+    });
+
+    const nextPlayerAfterDuplicate = duplicate.state.players.find((player) => player.id === first.state.currentTurn.playerId);
+    expect(duplicate.events).toEqual([]);
+    expect(duplicate.state.currentTurn).toEqual(first.state.currentTurn);
+    expect(nextPlayerAfterDuplicate?.globalLives).toBe(nextPlayerBeforeDuplicate?.globalLives);
   });
 });

@@ -15,6 +15,11 @@ export interface MatchTurn {
   endsAt: number;
 }
 
+export interface MatchTurnIdentity {
+  playerId: string;
+  endsAt: number;
+}
+
 export interface MatchState {
   settings: RoomSettings;
   players: GamePlayer[];
@@ -47,4 +52,9 @@ export type WordRejectedReason =
 
 export type RandomFn = () => number;
 export type WordAcceptsFn = (word: string) => boolean;
+export interface FailCurrentTurnInput {
+  expectedTurn: MatchTurnIdentity;
+  now: number;
+  random: RandomFn;
+}
 export type { GameMode, RoomSettings };
