@@ -62,6 +62,11 @@
     inputWord = "";
   }
 
+  function preventDefaultAndRun(event: SubmitEvent, callback: () => void): void {
+    event.preventDefault();
+    callback();
+  }
+
   function updateSetting<Key extends keyof RoomSettings>(key: Key, value: RoomSettings[Key]): void {
     if (!settings) return;
     roomStore.clearError();
@@ -93,7 +98,7 @@
       <h1>Room {roomCode || "-"}</h1>
       <p>Realtime desktop client untuk WordyChainID.</p>
     </div>
-    <button type="button" class="secondary" on:click={handleLeave}>Keluar</button>
+    <button type="button" class="secondary" onclick={handleLeave}>Keluar</button>
   </header>
 
   {#if errorMessage}
@@ -104,7 +109,7 @@
     <section class="panel empty">
       <h2>Belum ada sesi room aktif</h2>
       <p>Buat atau gabung room dari halaman utama untuk mulai bermain.</p>
-      <button type="button" on:click={() => goto("/")}>Kembali ke beranda</button>
+      <button type="button" onclick={() => goto("/")}>Kembali ke beranda</button>
     </section>
   {:else if currentRoom?.phase === "lobby"}
     <section class="layout">
@@ -117,7 +122,7 @@
               <select
                 disabled={!isHost}
                 value={settings?.mode}
-                on:change={(event) =>
+                onchange={(event) =>
                   updateSetting("mode", (event.currentTarget as HTMLSelectElement).value as GameMode)}
               >
                 <option value="easy">Easy</option>
@@ -134,7 +139,7 @@
                 max="8"
                 value={settings?.maxPlayers ?? 2}
                 disabled={!isHost}
-                on:change={(event) =>
+                onchange={(event) =>
                   updateSetting("maxPlayers", Number((event.currentTarget as HTMLInputElement).value))}
               />
             </label>
@@ -147,7 +152,7 @@
                 max="3"
                 value={settings?.globalLives ?? 3}
                 disabled={!isHost}
-                on:change={(event) =>
+                onchange={(event) =>
                   updateSetting("globalLives", Number((event.currentTarget as HTMLInputElement).value))}
               />
             </label>
@@ -160,14 +165,14 @@
                 max="30"
                 value={settings?.turnTimerSeconds ?? 15}
                 disabled={!isHost}
-                on:change={(event) =>
+                onchange={(event) =>
                   updateSetting("turnTimerSeconds", Number((event.currentTarget as HTMLInputElement).value))}
               />
             </label>
           </div>
 
           <div class="actions">
-            <button type="button" on:click={handleStart} disabled={!isHost || (currentRoom?.players.length ?? 0) < 2}>
+            <button type="button" onclick={handleStart} disabled={!isHost || (currentRoom?.players.length ?? 0) < 2}>
               Mulai permainan
             </button>
           </div>
@@ -186,7 +191,7 @@
                 </div>
 
                 {#if isHost && !player.isHost}
-                  <button type="button" class="secondary" on:click={() => handleKick(player.id)}>Keluarkan</button>
+                  <button type="button" class="secondary" onclick={() => handleKick(player.id)}>Keluarkan</button>
                 {/if}
               </li>
             {/each}
@@ -226,7 +231,7 @@
             </div>
           </div>
 
-          <form class="submit-form" on:submit|preventDefault={handleSubmitWord}>
+          <form class="submit-form" onsubmit={(event) => preventDefaultAndRun(event, handleSubmitWord)}>
             <input
               bind:value={inputWord}
               maxlength="64"
@@ -280,7 +285,7 @@
     <section class="panel empty">
       <h2>Permainan Selesai</h2>
       <p>Pemenang: <strong>{winner?.nickname ?? "Belum tersedia"}</strong></p>
-      <button type="button" on:click={handleReturnToHome}>Kembali</button>
+      <button type="button" onclick={handleReturnToHome}>Kembali</button>
     </section>
   {/if}
 </div>

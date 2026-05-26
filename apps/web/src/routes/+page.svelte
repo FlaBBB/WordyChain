@@ -33,6 +33,11 @@
     roomStore.joinRoom(roomCode, nickname);
   }
 
+  function preventDefaultAndRun(event: SubmitEvent, callback: () => void): void {
+    event.preventDefault();
+    callback();
+  }
+
   $: if (activeRoom) {
     void goto(`/room/${activeRoom.code}`);
   }
@@ -60,17 +65,17 @@
   </section>
 
   <section class="panel grid">
-    <form class="card" on:submit|preventDefault={handleCreate}>
+    <form class="card" onsubmit={(event) => preventDefaultAndRun(event, handleCreate)}>
       <h2>Buat Room</h2>
       <p>Host akan mengatur mode, jumlah pemain, nyawa, dan timer dari lobby.</p>
       <button type="submit" disabled={!canCreate}>Buat room</button>
     </form>
 
-    <form class="card" on:submit|preventDefault={handleJoin}>
+    <form class="card" onsubmit={(event) => preventDefaultAndRun(event, handleJoin)}>
       <h2>Gabung Room</h2>
       <label class="field">
         <span>Kode room</span>
-        <input bind:value={roomCode} maxlength="6" placeholder="Contoh: ABC123" on:input={() => (roomCode = roomCode.toUpperCase())} />
+        <input bind:value={roomCode} maxlength="6" placeholder="Contoh: ABC123" oninput={() => (roomCode = roomCode.toUpperCase())} />
       </label>
       <button type="submit" disabled={!canJoin}>Gabung</button>
     </form>
