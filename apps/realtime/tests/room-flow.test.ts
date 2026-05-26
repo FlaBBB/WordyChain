@@ -73,4 +73,60 @@ describe("room store", () => {
     });
     expect(snapshot.usedWords).toEqual(["biru"]);
   });
+
+  it("rejects a client joining a second room and resolves its room lookup unambiguously", () => {
+    let nextCode = "ROOMA";
+    const store = createRoomStore({ now: () => 1_000, randomCode: () => nextCode, random: () => 0 });
+    const first = store.createRoom({ clientId: "c1", nickname: "Host A" });
+
+    nextCode = "ROOMB";
+    const second = store.createRoom({ clientId: "c2", nickname: "Host B" });
+
+    const joined = store.joinRoom({ roomCode: second.room.code, clientId: "c1", nickname: "Guest A" });
+    expect(joined.ok).toBe(false);
+    if (!joined.ok) {
+      expect(joined.code).toBe("client-already-in-room");
+      expect(joined.message).toBe("Client sudah berada di room lain.");
+    }
+
+    expect(store.getRoomForClient("c1")?.code).toBe(first.room.code);
+    expect(store.getRoomForClient("c2")?.code).toBe(second.room.code);
+  });
+
+  it("rejects creating a second room for the same client", () => {
+    let nextCode = "ROOMA";
+    const store = createRoomStore({ now: () => 1_000, randomCode: () => nextCode, random: () => 0 });
+    store.createRoom({ clientId: "c1", nickname: "Host A" });
+
+    nextCode = "ROOMB";
+
+    expect(() => store.createRoom({ clientId: "c1", nickname: "Host B" })).toThrowErrorMatchingInlineSnapshot(`
+      [Error: Client sudah berada di room lain.]
+    `);
+  });
+
+  it("leaves only the caller's actual room", () => {
+    let nextCode = "ROOMA";
+    const store = createRoomStore({ now: () => 1_000, randomCode: () => nextCode, random: () => 0 });
+    const first = store.createRoom({ clientId: "c1", nickname: "Host A" });
+    store.joinRoom({ roomCode: first.room.code, clientId: "c3", nickname: "Guest A" });
+
+    nextCode = "ROOMB";
+    const second = store.createRoom({ clientId: "c2", nickname: "Host B" });
+    store.joinRoom({ roomCode: second.room.code, clientId: "c4", nickname: "Guest B" });
+
+    const left = store.leaveRoom({ clientId: "c4" });
+    expect(left.ok).toBe(true);
+    if (!left.ok) throw new Error("guest should leave their room");
+
+    expect(left.room.code).toBe(second.room.code);
+    expect(store.getRoom(first.room.code)?.players).toEqual([
+      { id: "c1", nickname: "Host A", status: "connected", isHost: true },
+      { id: "c3", nickname: "Guest A", status: "connected", isHost: false }
+    ]);
+    expect(store.getRoom(second.room.code)?.players).toEqual([
+      { id: "c2", nickname: "Host B", status: "connected", isHost: true },
+      { id: "c4", nickname: "Guest B", status: "disconnected", isHost: false }
+    ]);
+  });
 });

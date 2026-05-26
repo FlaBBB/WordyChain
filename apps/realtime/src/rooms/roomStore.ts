@@ -128,6 +128,7 @@ export function toRoomSnapshot(room: Room): RoomSnapshot {
 
 export function createRoomStore(deps: RoomStoreDeps): RoomStore {
   const rooms = new Map<string, Room>();
+  const clientRoomCodes = new Map<string, string>();
   const random = deps.random ?? Math.random;
 
   function createUniqueRoomCode(): string {
@@ -140,6 +141,10 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
 
   return {
     createRoom(input) {
+      if (clientRoomCodes.has(input.clientId)) {
+        throw new Error("Client sudah berada di room lain.");
+      }
+
       const code = createUniqueRoomCode();
       const room: Room = {
         code,
@@ -151,10 +156,15 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
       };
 
       rooms.set(code, room);
+      clientRoomCodes.set(input.clientId, code);
       return { room };
     },
 
     joinRoom(input) {
+      if (clientRoomCodes.has(input.clientId)) {
+        return error("client-already-in-room", "Client sudah berada di room lain.");
+      }
+
       const room = rooms.get(input.roomCode);
       if (!room) return error("room-not-found", "Room tidak ditemukan.");
       if (room.phase !== "lobby") return error("match-started", "Permainan sudah dimulai.");
@@ -164,6 +174,7 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
       }
 
       room.players.push({ id: input.clientId, nickname: input.nickname.trim(), status: "connected", isHost: false });
+      clientRoomCodes.set(input.clientId, room.code);
       return { ok: true, room };
     },
 
@@ -210,6 +221,7 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
       const playerIndex = room.players.findIndex((player) => player.id === input.playerId);
       if (playerIndex === -1) return error("player-not-found", "Pemain tidak ditemukan.");
 
+      clientRoomCodes.delete(input.playerId);
       room.players.splice(playerIndex, 1);
       return { ok: true, room };
     },
@@ -240,11 +252,15 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
     },
 
     leaveRoom(input) {
-      const room = Array.from(rooms.values()).find((candidate) => findPlayer(candidate, input.clientId));
+      const roomCode = clientRoomCodes.get(input.clientId);
+      if (!roomCode) return error("room-not-found", "Room tidak ditemukan.");
+
+      const room = rooms.get(roomCode);
       if (!room) return error("room-not-found", "Room tidak ditemukan.");
 
       const player = findPlayer(room, input.clientId);
       if (player && player.status !== "eliminated") player.status = "disconnected";
+      clientRoomCodes.delete(input.clientId);
       return { ok: true, room };
     },
 
@@ -253,7 +269,8 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
     },
 
     getRoomForClient(clientId) {
-      return Array.from(rooms.values()).find((room) => findPlayer(room, clientId));
+      const roomCode = clientRoomCodes.get(clientId);
+      return roomCode ? rooms.get(roomCode) : undefined;
     }
   };
 }
