@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { ClientCommandSchema, ServerEventSchema } from "../src/index";
+
+describe("shared protocol schemas", () => {
+  it("accepts a create-room command", () => {
+    const parsed = ClientCommandSchema.parse({
+      type: "room.create",
+      requestId: "req-1",
+      nickname: "Andi"
+    });
+
+    expect(parsed.type).toBe("room.create");
+  });
+
+  it("rejects a command with an unknown type", () => {
+    expect(() =>
+      ClientCommandSchema.parse({ type: "room.unknown", requestId: "req-1" })
+    ).toThrow();
+  });
+
+  it("accepts a state snapshot event", () => {
+    const parsed = ServerEventSchema.parse({
+      type: "room.snapshot",
+      room: {
+        code: "ABCD12",
+        phase: "lobby",
+        hostId: "p1",
+        settings: {
+          mode: "easy",
+          maxPlayers: 8,
+          globalLives: 3,
+          turnTimerSeconds: 15
+        },
+        players: [],
+        messages: []
+      }
+    });
+
+    expect(parsed.type).toBe("room.snapshot");
+  });
+});

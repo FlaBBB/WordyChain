@@ -1,0 +1,13 @@
+export const ROOM_CODE_LENGTH = 6;
+export const MIN_PLAYERS = 2;
+export const MAX_PLAYERS = 8;
+export const MIN_GLOBAL_LIVES = 2;
+export const MAX_GLOBAL_LIVES = 3;
+export const DEFAULT_GLOBAL_LIVES = 3;
+export const ROUND_LIVES = 5;
+export const MIN_TURN_TIMER_SECONDS = 10;
+export const MAX_TURN_TIMER_SECONDS = 30;
+export const DEFAULT_TURN_TIMER_SECONDS = 15;
+export const RECONNECT_GRACE_MS = 30_000;
+export const MIN_DESKTOP_WIDTH = 1024;
+export const MIN_DESKTOP_HEIGHT = 768;
