@@ -5,6 +5,7 @@ import {
   type ServerEvent
 } from "@wordychainid/shared";
 import type { WordAcceptsFn } from "@wordychainid/game-core";
+import type { WordContinuationFn } from "@wordychainid/game-core";
 import type { ClientSession } from "../server/clientSession";
 import type { RoomStore } from "./roomStore";
 import { toRoomSnapshot } from "./roomStore";
@@ -16,6 +17,7 @@ export type CommandParseResult =
 export interface CommandHandlerDeps {
   roomStore: RoomStore;
   acceptsWord: WordAcceptsFn;
+  canContinue: WordContinuationFn;
   random?: () => number;
 }
 
@@ -100,7 +102,11 @@ export function handleClientCommand(deps: CommandHandlerDeps, input: CommandHand
   }
 
   if (command.type === "room.start") {
-    const started = deps.roomStore.startMatch({ roomCode: session.roomCode, clientId: session.id });
+    const started = deps.roomStore.startMatch({
+      roomCode: session.roomCode,
+      clientId: session.id,
+      canContinue: deps.canContinue
+    });
     if (!started.ok) return { events: [commandError(command.requestId, started.code, started.message)] };
     return resultFromRoom(command.requestId, started.room.code, toRoomSnapshot(started.room));
   }
@@ -124,6 +130,7 @@ export function handleClientCommand(deps: CommandHandlerDeps, input: CommandHand
       clientId: session.id,
       word: command.word,
       accepts: deps.acceptsWord,
+      canContinue: deps.canContinue,
       ...(deps.random ? { random: deps.random } : {})
     });
     if (!submitted.ok) return { events: [commandError(command.requestId, submitted.code, submitted.message)] };

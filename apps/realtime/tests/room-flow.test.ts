@@ -194,4 +194,34 @@ describe("room store", () => {
       expect(rejoin.message).toBe("Client sudah berada di room lain.");
     }
   });
+
+  it("expires the active turn, removes one global life, and advances to the next playable suffix", () => {
+    let now = 1_000;
+    const store = createRoomStore({ now: () => now, randomCode: () => "ROOMA", random: () => 0.99 });
+    const created = requireRoom(store.createRoom({ clientId: "c1", nickname: "Host" }));
+    store.joinRoom({ roomCode: created.code, clientId: "c2", nickname: "Guest" });
+
+    const started = store.startMatch({
+      roomCode: created.code,
+      clientId: "c1",
+      canContinue: (prefix, usedWords) => prefix === "u" && !usedWords.includes("uang")
+    });
+    expect(started.ok).toBe(true);
+    if (!started.ok) throw new Error("match should start");
+
+    now = (started.room.match?.currentTurn.endsAt ?? now) + 1;
+    const expired = store.expireActiveTurns({
+      now,
+      random: () => 0.99,
+      canContinue: (prefix) => prefix === "u"
+    });
+
+    expect(expired).toHaveLength(1);
+    const room = expired[0];
+    if (!room) throw new Error("room should still exist");
+    const host = room.match?.players.find((player) => player.id === "c1");
+    expect(host?.globalLives).toBe(2);
+    expect(room.match?.currentTurn.playerId).toBe("c2");
+    expect(room.match?.currentTurn.requiredSuffix).toBe("u");
+  });
 });

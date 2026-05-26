@@ -54,9 +54,11 @@ export type WordRejectedReason =
 
 export type RandomFn = () => number;
 export type WordAcceptsFn = (word: string) => boolean;
+export type WordContinuationFn = (prefix: string, usedWords: readonly string[]) => boolean;
 export interface FailCurrentTurnInput {
   expectedTurn: MatchTurnIdentity;
   now: number;
   random: RandomFn;
+  hasValidContinuation?: WordContinuationFn;
 }
 export type { GameMode, RoomSettings };

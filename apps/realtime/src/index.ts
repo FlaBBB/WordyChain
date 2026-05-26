@@ -21,5 +21,6 @@ const roomStore = createRoomStore({
 createRealtimeServer(config, {
   roomStore,
   acceptsWord: (word) => dictionary.validator.has(word),
+  canContinue: (prefix, usedWords) => dictionary.validator.hasPrefixMatch(prefix, usedWords),
   random: Math.random
 });

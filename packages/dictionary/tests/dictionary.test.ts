@@ -35,6 +35,12 @@ describe("dictionary validator", () => {
   it("has returns false for blocked words even when accepted", () => {
     expect(validator.has("angpau")).toBe(false);
   });
+
+  it("can detect accepted continuations by prefix while excluding used words", () => {
+    expect(validator.hasPrefixMatch("u")).toBe(true);
+    expect(validator.hasPrefixMatch("ang")).toBe(false);
+    expect(validator.hasPrefixMatch("ja", ["jakarta"])).toBe(false);
+  });
 });
 
 describe("loadDictionaryFromDirectory", () => {

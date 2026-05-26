@@ -22,12 +22,23 @@ export default defineConfig({
       }
     }
   ],
-  webServer: {
-    command:
-      "VITE_REALTIME_URL=ws://127.0.0.1:3001 pnpm build && VITE_REALTIME_URL=ws://127.0.0.1:3001 pnpm preview -- --host 127.0.0.1 --port 4173",
-    url: "http://127.0.0.1:4173",
-    reuseExistingServer: !process.env.CI,
-    cwd: ".",
-    timeout: 300_000
-  }
+  webServer: [
+    {
+      command: "pnpm --filter @wordychainid/realtime start",
+      url: "http://127.0.0.1:3001/healthz",
+      reuseExistingServer: !process.env.CI,
+      cwd: "../..",
+      timeout: 120_000,
+      name: "realtime"
+    },
+    {
+      command:
+        "VITE_REALTIME_URL=ws://127.0.0.1:3001 pnpm build && VITE_REALTIME_URL=ws://127.0.0.1:3001 pnpm preview -- --host 127.0.0.1 --port 4173",
+      url: "http://127.0.0.1:4173",
+      reuseExistingServer: !process.env.CI,
+      cwd: ".",
+      timeout: 300_000,
+      name: "web"
+    }
+  ]
 });

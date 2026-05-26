@@ -50,6 +50,17 @@ export function createRealtimeServer(config: RealtimeConfig, deps: CommandHandle
   let listenSocket: us_listen_socket | undefined;
   const app = App();
   const clientSockets = new Map<string, WebSocket<SocketData>>();
+  const timer = setInterval(() => {
+    const changedRooms = deps.roomStore.expireActiveTurns({
+      now: Date.now(),
+      ...(deps.random ? { random: deps.random } : {}),
+      canContinue: deps.canContinue
+    });
+
+    for (const room of changedRooms) {
+      publishRoom(app, room.code, { type: "room.snapshot", room: toRoomSnapshot(room) });
+    }
+  }, 250);
 
   app
     .ws<SocketData>("/*", {
@@ -156,6 +167,7 @@ export function createRealtimeServer(config: RealtimeConfig, deps: CommandHandle
   return {
     app,
     close() {
+      clearInterval(timer);
       if (listenSocket) us_listen_socket_close(listenSocket);
       app.close();
     }

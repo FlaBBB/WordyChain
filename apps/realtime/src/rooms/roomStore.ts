@@ -1,10 +1,12 @@
 import {
   createDefaultSettings,
   createMatch,
+  failCurrentTurn,
   submitWord as submitMatchWord,
   validateSettings,
   type MatchState,
   type RandomFn,
+  type WordContinuationFn,
   type WordAcceptsFn
 } from "@wordychainid/game-core";
 import { MAX_PLAYERS, type RoomSettings, type RoomSnapshot } from "@wordychainid/shared";
@@ -37,9 +39,17 @@ export interface RoomStore {
   createRoom(input: { clientId: string; nickname: string }): RoomResult;
   joinRoom(input: { roomCode: string; clientId: string; nickname: string }): RoomResult;
   updateSettings(input: { roomCode: string; clientId: string; settings: RoomSettingsPatch }): RoomResult;
-  startMatch(input: { roomCode: string; clientId: string }): RoomResult;
+  startMatch(input: { roomCode: string; clientId: string; canContinue?: WordContinuationFn }): RoomResult;
   kickPlayer(input: { roomCode: string; clientId: string; playerId: string }): RoomResult;
-  submitWord(input: { roomCode: string; clientId: string; word: string; accepts: WordAcceptsFn; random?: RandomFn }): RoomResult;
+  submitWord(input: {
+    roomCode: string;
+    clientId: string;
+    word: string;
+    accepts: WordAcceptsFn;
+    random?: RandomFn;
+    canContinue?: WordContinuationFn;
+  }): RoomResult;
+  expireActiveTurns(input: { now: number; random?: RandomFn; canContinue?: WordContinuationFn }): Room[];
   leaveRoom(input: { clientId: string }): RoomResult;
   getRoom(roomCode: string): Room | undefined;
   getRoomForClient(clientId: string): Room | undefined;
@@ -238,7 +248,8 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
         settings: room.settings,
         starterWord: "biru",
         now: deps.now(),
-        random
+        random,
+        ...(input.canContinue ? { hasValidContinuation: input.canContinue } : {})
       });
       appendMessage(room, "info", "Permainan dimulai.", deps.now());
       return { ok: true, room };
@@ -273,7 +284,8 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
         word: input.word,
         now: deps.now(),
         accepts: input.accepts,
-        random: input.random ?? random
+        random: input.random ?? random,
+        ...(input.canContinue ? { hasValidContinuation: input.canContinue } : {})
       });
       room.match = result.state;
       room.phase = result.state.winnerId ? "finished" : "playing";
@@ -286,6 +298,49 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
       }
 
       return { ok: true, room };
+    },
+
+    expireActiveTurns(input) {
+      const changedRooms: Room[] = [];
+
+      for (const room of rooms.values()) {
+        if (room.phase !== "playing" || !room.match) continue;
+
+        const previousTurnId = room.match.currentTurn.turnId;
+        const previousWinnerId = room.match.winnerId;
+        const result = failCurrentTurn(room.match, {
+          expectedTurn: {
+            turnId: room.match.currentTurn.turnId,
+            playerId: room.match.currentTurn.playerId,
+            endsAt: room.match.currentTurn.endsAt
+          },
+          now: input.now,
+          random: input.random ?? random,
+          ...(input.canContinue ? { hasValidContinuation: input.canContinue } : {})
+        });
+
+        if (result.state === room.match) continue;
+
+        room.match = result.state;
+        room.phase = result.state.winnerId ? "finished" : "playing";
+        applyMatchPlayerState(room);
+
+        for (const event of result.events) {
+          if (event.type === "life.lost") appendMessage(room, "warning", `${event.playerId} kehilangan satu nyawa.`, input.now);
+          if (event.type === "player.eliminated") appendMessage(room, "error", `${event.playerId} tereliminasi.`, input.now);
+          if (event.type === "match.finished") appendMessage(room, "info", "Permainan selesai.", input.now);
+        }
+
+        if (
+          result.events.length > 0 ||
+          room.match.currentTurn.turnId !== previousTurnId ||
+          room.match.winnerId !== previousWinnerId
+        ) {
+          changedRooms.push(room);
+        }
+      }
+
+      return changedRooms;
     },
 
     leaveRoom(input) {

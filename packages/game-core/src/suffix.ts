@@ -1,4 +1,4 @@
-import type { GameMode, RandomFn } from "./types";
+import type { GameMode, RandomFn, WordContinuationFn } from "./types";
 
 const ranges: Record<GameMode, [number, number]> = {
   easy: [1, 2],
@@ -23,25 +23,35 @@ export function chooseSuffixLength(input: {
   word: string;
   turnNumber: number;
   random: RandomFn;
+  hasValidContinuation?: WordContinuationFn;
+  usedWords?: readonly string[];
 }): number {
   const lengths = getAllowedSuffixLengths(input.mode, input.word);
   if (lengths.length === 0) return input.word.length;
 
+  const hasValidContinuation = input.hasValidContinuation;
+  const usedWords = input.usedWords;
+  const playableLengths =
+    hasValidContinuation && usedWords
+      ? lengths.filter((length) => hasValidContinuation(getRequiredSuffix(input.word, length), usedWords))
+      : lengths;
+  const candidateLengths = playableLengths.length > 0 ? playableLengths : lengths;
+
   const progress = Math.min(input.turnNumber / 20, 1);
-  const weights = lengths.map((_, index) => {
-    const shortBias = lengths.length - index;
+  const weights = candidateLengths.map((_, index) => {
+    const shortBias = candidateLengths.length - index;
     const longBias = index + 1;
     return shortBias * (1 - progress) + longBias * progress;
   });
   const total = weights.reduce((sum, weight) => sum + weight, 0);
   let roll = input.random() * total;
 
-  for (let index = 0; index < lengths.length; index += 1) {
+  for (let index = 0; index < candidateLengths.length; index += 1) {
     roll -= weights[index] ?? 0;
-    if (roll <= 0) return lengths[index] ?? lengths[0] ?? input.word.length;
+    if (roll <= 0) return candidateLengths[index] ?? candidateLengths[0] ?? input.word.length;
   }
 
-  return lengths[lengths.length - 1] ?? input.word.length;
+  return candidateLengths[candidateLengths.length - 1] ?? input.word.length;
 }
 
 export function getRequiredSuffix(word: string, length: number): string {

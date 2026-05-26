@@ -66,6 +66,22 @@ describe("game core", () => {
     expect(result.events[0]).toMatchObject({ type: "word.accepted", nextSuffix: "ang" });
   });
 
+  it("falls back to a playable starter suffix when the weighted choice has no continuation", () => {
+    const match = createMatch({
+      players: [
+        { id: "p1", nickname: "A" },
+        { id: "p2", nickname: "B" }
+      ],
+      settings: { mode: "easy", maxPlayers: 8, globalLives: 3, turnTimerSeconds: 15 },
+      starterWord: "biru",
+      now: 1_000,
+      random: () => 0.99,
+      hasValidContinuation: (prefix) => prefix === "u"
+    });
+
+    expect(match.currentTurn.requiredSuffix).toBe("u");
+  });
+
   it("consumes round lives on invalid word", () => {
     const match = createMatch({
       players: [
@@ -106,6 +122,32 @@ describe("game core", () => {
 
     expect(result.state.currentTurn.playerId).toBe("p2");
     expect(result.state.currentTurn.requiredSuffix).toBe("iru");
+  });
+
+  it("falls back to a playable suffix when a timed-out turn advances play", () => {
+    const match = createMatch({
+      players: [
+        { id: "p1", nickname: "A" },
+        { id: "p2", nickname: "B" }
+      ],
+      settings: { mode: "easy", maxPlayers: 8, globalLives: 3, turnTimerSeconds: 15 },
+      starterWord: "biru",
+      now: 1_000,
+      random: () => 0
+    });
+
+    const result = failCurrentTurn(match, {
+      expectedTurn: {
+        turnId: match.currentTurn.turnId,
+        playerId: match.currentTurn.playerId,
+        endsAt: match.currentTurn.endsAt
+      },
+      now: match.currentTurn.endsAt,
+      random: () => 0.99,
+      hasValidContinuation: (prefix) => prefix === "u"
+    });
+
+    expect(result.state.currentTurn.requiredSuffix).toBe("u");
   });
 
   it("starts at turn id 1 and increments on accepted words", () => {

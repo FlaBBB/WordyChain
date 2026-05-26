@@ -6,6 +6,7 @@ import type {
   MatchState,
   RandomFn,
   RoomSettings,
+  WordContinuationFn,
   WordAcceptsFn,
   WordRejectedReason
 } from "./types";
@@ -16,6 +17,7 @@ interface CreateMatchInput {
   starterWord: string;
   now: number;
   random: RandomFn;
+  hasValidContinuation?: WordContinuationFn;
 }
 
 function nextAlivePlayerIndex(state: MatchState, fromIndex: number): number {
@@ -47,13 +49,16 @@ function buildTurn(
   word: string,
   now: number,
   random: RandomFn,
-  turnId: number
+  turnId: number,
+  hasValidContinuation?: WordContinuationFn
 ) {
   const length = chooseSuffixLength({
     mode: state.settings.mode,
     word,
     turnNumber: state.usedWords.length,
-    random
+    random,
+    ...(hasValidContinuation ? { hasValidContinuation } : {}),
+    usedWords: state.usedWords
   });
 
   return {
@@ -88,13 +93,20 @@ export function createMatch(input: CreateMatchInput): MatchState {
     }
   };
 
-  state.currentTurn = buildTurn(state, 0, input.starterWord, input.now, input.random, 1);
+  state.currentTurn = buildTurn(state, 0, input.starterWord, input.now, input.random, 1, input.hasValidContinuation);
   return state;
 }
 
 export function submitWord(
   state: MatchState,
-  input: { playerId: string; word: string; now: number; accepts: WordAcceptsFn; random: RandomFn }
+  input: {
+    playerId: string;
+    word: string;
+    now: number;
+    accepts: WordAcceptsFn;
+    random: RandomFn;
+    hasValidContinuation?: WordContinuationFn;
+  }
 ): { state: MatchState; events: GameEvent[] } {
   const nextState: MatchState = structuredClone(state);
 
@@ -160,7 +172,15 @@ export function submitWord(
   const currentPlayerIndex = nextState.players.findIndex((player) => player.id === input.playerId);
   const nextIndex = nextAlivePlayerIndex(nextState, currentPlayerIndex);
   nextState.turnIndex = nextIndex;
-  nextState.currentTurn = buildTurn(nextState, nextIndex, word, input.now, input.random, state.currentTurn.turnId + 1);
+  nextState.currentTurn = buildTurn(
+    nextState,
+    nextIndex,
+    word,
+    input.now,
+    input.random,
+    state.currentTurn.turnId + 1,
+    input.hasValidContinuation
+  );
 
   return {
     state: nextState,
@@ -207,7 +227,8 @@ export function failCurrentTurn(
     nextState.previousWord,
     input.now,
     input.random,
-    state.currentTurn.turnId + 1
+    state.currentTurn.turnId + 1,
+    input.hasValidContinuation
   );
 
   return { state: nextState, events };

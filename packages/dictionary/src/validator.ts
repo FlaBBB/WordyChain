@@ -11,6 +11,7 @@ export interface DictionaryValidator {
   readonly blockedCount: number;
   validateWord(input: string): DictionaryValidationResult;
   has(word: string): boolean;
+  hasPrefixMatch(prefix: string, excludedWords?: Iterable<string>): boolean;
 }
 
 export function createDictionaryValidator(input: {
@@ -19,6 +20,7 @@ export function createDictionaryValidator(input: {
 }): DictionaryValidator {
   const accepted = new Set(Array.from(input.acceptedWords, normalizeWord).filter(Boolean));
   const blocked = new Set(Array.from(input.blockedWords, normalizeWord).filter(Boolean));
+  const playableAccepted = Array.from(accepted).filter((word) => !blocked.has(word));
 
   return {
     acceptedCount: accepted.size,
@@ -26,6 +28,13 @@ export function createDictionaryValidator(input: {
     has(word: string) {
       const normalized = normalizeWord(word);
       return accepted.has(normalized) && !blocked.has(normalized);
+    },
+    hasPrefixMatch(prefix: string, excludedWords?: Iterable<string>) {
+      const normalizedPrefix = normalizeWord(prefix);
+      if (!normalizedPrefix) return false;
+
+      const excluded = new Set(Array.from(excludedWords ?? [], normalizeWord).filter(Boolean));
+      return playableAccepted.some((word) => word.startsWith(normalizedPrefix) && !excluded.has(word));
     },
     validateWord(word: string): DictionaryValidationResult {
       const normalized = normalizeWord(word);
