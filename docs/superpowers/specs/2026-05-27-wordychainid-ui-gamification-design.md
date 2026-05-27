@@ -204,6 +204,95 @@ Important event types:
 - Player eliminated
 - Winner declared
 
+## Sound Design
+
+Sound is approved as a polish-layer rather than a launch-blocking MVP requirement. It should reinforce game-state transitions after the visual redesign is in place, not redefine the product around audio.
+
+The chosen direction is `Minimal Feedback Pack`.
+
+### Goals
+
+- Add immediate emotional feedback to key room and match events
+- Make important state changes more noticeable without requiring players to stare at every part of the screen
+- Keep audio short, readable, and non-fatiguing across repeated matches
+
+### Non-Goals
+
+- No continuous background music requirement
+- No reactive ambient soundscape in v1
+- No voice-over, announcer lines, or character voices
+- No audio that implies unsupported mechanics or secret state
+
+### Event Coverage
+
+Recommended sound triggers:
+
+- Button confirm for key primary actions
+- Room join
+- Room leave
+- Match start
+- Valid word accepted
+- Invalid word rejected
+- Low timer warning
+- Global life lost
+- Player eliminated
+- Winner declared
+
+Optional lower-priority additions after the core pack:
+
+- Input focus or ready-state chirp
+- Host setting update cue
+- Return-to-home or result-dismiss cue
+
+### Sound Character
+
+The audio character should match the approved visual direction:
+
+- Tight
+- Competitive
+- Slightly arcade-like
+- Not comedic
+- Not realistic
+
+The match screen may use sharper, more urgent cues than home or lobby, but the full pack should still sound like one product family.
+
+### Interaction Rules
+
+- Audio should be enabled only after user interaction, following browser autoplay restrictions
+- Sound should default to on once interaction has occurred, with an obvious mute toggle
+- Volume control can remain simple in the first pass: mute/unmute is sufficient
+- Audio cues must be short and should not overlap into noisy stacks during rapid event sequences
+- Repeated events such as invalid submissions should use restrained cues so they do not become irritating
+
+### UX Placement
+
+Recommended control placement:
+
+- Global mute toggle in the persistent top-level shell
+- Sound state preserved locally in the browser
+
+The mute control should be visible in home, lobby, playing, and result so players never need to hunt for it during a match.
+
+### Technical Boundaries
+
+Sound belongs entirely in `apps/web`.
+
+- No server-authoritative dependence on audio
+- No gameplay state changes triggered by client sound completion
+- No sound-specific protocol additions unless a real product need appears later
+
+Frontend implementation should subscribe to existing room-state transitions and event-feed changes to decide when cues play. Sound playback must remain best-effort presentation logic only.
+
+### Testing Impact
+
+Sound does not need deep media playback assertions in the first pass. Focused tests should cover:
+
+- Mute toggle presence
+- Persisted mute preference behavior if implemented
+- Event-to-sound dispatch logic in isolated frontend tests where practical
+
+Avoid brittle browser-audio end-to-end assertions unless the implementation introduces significant custom playback logic.
+
 ## Technical UI Architecture
 
 The redesign should stay in `apps/web` and continue consuming room state from `roomStore`. It should not require gameplay logic changes unless the current frontend payload is missing a field needed for presentation. If a missing field is discovered, any schema or protocol change must stay minimal and remain centered in `packages/shared`.
