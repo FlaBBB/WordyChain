@@ -30,6 +30,10 @@ export interface Room {
   players: RoomPlayer[];
   messages: GameplayMessage[];
   match?: MatchState;
+  currentDraft?: {
+    playerId: string;
+    word: string;
+  };
 }
 
 export type RoomSettingsPatch = { [Key in keyof RoomSettings]?: RoomSettings[Key] | undefined };
@@ -49,6 +53,7 @@ export interface RoomStore {
     random?: RandomFn;
     canContinue?: WordContinuationFn;
   }): RoomResult;
+  updateDraft(input: { roomCode: string; clientId: string; word: string }): RoomResult;
   expireActiveTurns(input: { now: number; random?: RandomFn; canContinue?: WordContinuationFn }): Room[];
   leaveRoom(input: { clientId: string }): RoomResult;
   getRoom(roomCode: string): Room | undefined;
@@ -100,10 +105,11 @@ function applyMatchPlayerState(room: Room): void {
   }
 }
 
-export function toRoomSnapshot(room: Room): RoomSnapshot {
+export function toRoomSnapshot(room: Room, serverNow = Date.now()): RoomSnapshot {
   const snapshot: RoomSnapshot = {
     code: room.code,
     phase: room.phase,
+    serverNow,
     hostId: room.hostId,
     settings: room.settings,
     players: room.players.map((player) => {
@@ -129,6 +135,16 @@ export function toRoomSnapshot(room: Room): RoomSnapshot {
       roundLivesRemaining: room.match.currentTurn.roundLivesRemaining,
       endsAt: room.match.currentTurn.endsAt
     };
+  }
+
+  if (
+    room.currentDraft &&
+    room.match &&
+    room.phase === "playing" &&
+    room.currentDraft.playerId === room.match.currentTurn.playerId &&
+    room.currentDraft.word
+  ) {
+    snapshot.currentDraft = room.currentDraft;
   }
 
   if (room.match?.winnerId) snapshot.winnerId = room.match.winnerId;
@@ -288,6 +304,7 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
         ...(input.canContinue ? { hasValidContinuation: input.canContinue } : {})
       });
       room.match = result.state;
+      delete room.currentDraft;
       room.phase = result.state.winnerId ? "finished" : "playing";
       applyMatchPlayerState(room);
 
@@ -297,6 +314,22 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
         if (event.type === "match.finished") appendMessage(room, "info", "Permainan selesai.", deps.now());
       }
 
+      return { ok: true, room };
+    },
+
+    updateDraft(input) {
+      const room = rooms.get(input.roomCode);
+      if (!room) return error("room-not-found", "Room tidak ditemukan.");
+      const membershipError = ensureMembership(room, input.clientId);
+      if (membershipError) return membershipError;
+      if (room.phase !== "playing" || !room.match) return error("match-not-started", "Permainan belum dimulai.");
+      if (room.match.currentTurn.playerId !== input.clientId) {
+        return error("not-current-turn", "Hanya pemain yang sedang giliran bisa mengirim draft.");
+      }
+
+      const word = input.word.trim().toLowerCase().slice(0, 64);
+      if (word) room.currentDraft = { playerId: input.clientId, word };
+      else delete room.currentDraft;
       return { ok: true, room };
     },
 
@@ -322,6 +355,7 @@ export function createRoomStore(deps: RoomStoreDeps): RoomStore {
         if (result.state === room.match) continue;
 
         room.match = result.state;
+        delete room.currentDraft;
         room.phase = result.state.winnerId ? "finished" : "playing";
         applyMatchPlayerState(room);
 

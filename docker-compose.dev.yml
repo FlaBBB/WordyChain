@@ -1,0 +1,50 @@
+services:
+  realtime:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    command: pnpm --filter @wordychainid/realtime dev
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3001
+      DICTIONARY_DIR: /app/data/dictionary
+    ports:
+      - "${DEV_REALTIME_PORT:-3001}:3001"
+    volumes:
+      - .:/app
+      - dev_root_node_modules:/app/node_modules
+      - dev_realtime_node_modules:/app/apps/realtime/node_modules
+      - dev_web_node_modules:/app/apps/web/node_modules
+      - dev_dictionary_node_modules:/app/packages/dictionary/node_modules
+      - dev_game_core_node_modules:/app/packages/game-core/node_modules
+      - dev_shared_node_modules:/app/packages/shared/node_modules
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    command: pnpm --filter @wordychainid/web dev -- --port 5173
+    environment:
+      VITE_REALTIME_URL: ${DEV_VITE_REALTIME_URL:-ws://localhost:3001}
+      CHOKIDAR_USEPOLLING: "true"
+      WATCHPACK_POLLING: "true"
+    ports:
+      - "${DEV_WEB_PORT:-5173}:5173"
+    volumes:
+      - .:/app
+      - dev_root_node_modules:/app/node_modules
+      - dev_realtime_node_modules:/app/apps/realtime/node_modules
+      - dev_web_node_modules:/app/apps/web/node_modules
+      - dev_dictionary_node_modules:/app/packages/dictionary/node_modules
+      - dev_game_core_node_modules:/app/packages/game-core/node_modules
+      - dev_shared_node_modules:/app/packages/shared/node_modules
+    depends_on:
+      - realtime
+
+volumes:
+  dev_root_node_modules:
+  dev_realtime_node_modules:
+  dev_web_node_modules:
+  dev_dictionary_node_modules:
+  dev_game_core_node_modules:
+  dev_shared_node_modules:

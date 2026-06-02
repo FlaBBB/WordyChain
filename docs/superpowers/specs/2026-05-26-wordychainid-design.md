@@ -21,7 +21,7 @@ Host-configurable settings:
 
 The game uses Indonesian-first UI text. Development documentation, code comments, and agent instructions use English for maintainability.
 
-Mobile browsers are blocked in v1. The minimum supported viewport is 1024x768. Unsupported devices or small viewports show an Indonesian message explaining that the game requires a desktop or laptop screen.
+Mobile browsers are blocked in v1. The minimum supported viewport is 1024x480. Unsupported devices or small viewports show an Indonesian message explaining that the game requires a desktop or laptop screen.
 
 ## Gameplay Rules
 

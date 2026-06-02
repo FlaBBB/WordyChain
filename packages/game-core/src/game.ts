@@ -71,6 +71,50 @@ function buildTurn(
   };
 }
 
+function applyCurrentTurnFailure(state: MatchState, events: GameEvent[]): number {
+  const playerIndex = state.players.findIndex((player) => player.id === state.currentTurn.playerId);
+  const player = state.players[playerIndex];
+
+  if (!player) return playerIndex;
+
+  if (!player.eliminated && player.globalLives > 0) {
+    player.globalLives = Math.max(0, player.globalLives - 1);
+    events.push({ type: "life.lost", playerId: player.id, globalLives: player.globalLives });
+
+    if (player.globalLives === 0) {
+      player.eliminated = true;
+      events.push({ type: "player.eliminated", playerId: player.id });
+    }
+  }
+
+  return playerIndex;
+}
+
+function advanceAfterFailedTurn(
+  state: MatchState,
+  events: GameEvent[],
+  input: {
+    playerIndex: number;
+    sourceWord: string;
+    now: number;
+    random: RandomFn;
+    hasValidContinuation?: WordContinuationFn;
+  }
+): void {
+  const nextIndex = nextAlivePlayerIndex(state, input.playerIndex);
+  state.previousWord = input.sourceWord;
+  state.turnIndex = nextIndex;
+  state.currentTurn = buildTurn(
+    state,
+    nextIndex,
+    input.sourceWord,
+    input.now,
+    input.random,
+    state.currentTurn.turnId + 1,
+    input.hasValidContinuation
+  );
+}
+
 export function createMatch(input: CreateMatchInput): MatchState {
   const players = input.players.map((player) => ({
     ...player,
@@ -80,6 +124,7 @@ export function createMatch(input: CreateMatchInput): MatchState {
   const state: MatchState = {
     settings: input.settings,
     players,
+    starterWord: input.starterWord,
     usedWords: [input.starterWord],
     previousWord: input.starterWord,
     turnIndex: 0,
@@ -153,17 +198,32 @@ export function submitWord(
 
   if (reason) {
     nextState.currentTurn.roundLivesRemaining = Math.max(0, nextState.currentTurn.roundLivesRemaining - 1);
+    const events: GameEvent[] = [
+      {
+        type: "word.rejected",
+        playerId: input.playerId,
+        word,
+        reason,
+        roundLivesRemaining: nextState.currentTurn.roundLivesRemaining
+      }
+    ];
+
+    if (nextState.currentTurn.roundLivesRemaining === 0) {
+      const playerIndex = applyCurrentTurnFailure(nextState, events);
+      if (!finishIfOnlyOnePlayerRemains(nextState, events)) {
+        advanceAfterFailedTurn(nextState, events, {
+          playerIndex,
+          sourceWord: nextState.starterWord,
+          now: input.now,
+          random: input.random,
+          ...(input.hasValidContinuation ? { hasValidContinuation: input.hasValidContinuation } : {})
+        });
+      }
+    }
+
     return {
       state: nextState,
-      events: [
-        {
-          type: "word.rejected",
-          playerId: input.playerId,
-          word,
-          reason,
-          roundLivesRemaining: nextState.currentTurn.roundLivesRemaining
-        }
-      ]
+      events
     };
   }
 
@@ -200,36 +260,19 @@ export function failCurrentTurn(
 
   const nextState: MatchState = structuredClone(state);
   const events: GameEvent[] = [];
-  const playerIndex = nextState.players.findIndex((player) => player.id === nextState.currentTurn.playerId);
-  const player = nextState.players[playerIndex];
-
-  if (!player) return { state: nextState, events };
-
-  if (!player.eliminated && player.globalLives > 0) {
-    player.globalLives = Math.max(0, player.globalLives - 1);
-    events.push({ type: "life.lost", playerId: player.id, globalLives: player.globalLives });
-
-    if (player.globalLives === 0) {
-      player.eliminated = true;
-      events.push({ type: "player.eliminated", playerId: player.id });
-    }
-  }
+  const playerIndex = applyCurrentTurnFailure(nextState, events);
 
   if (finishIfOnlyOnePlayerRemains(nextState, events)) {
     return { state: nextState, events };
   }
 
-  const nextIndex = nextAlivePlayerIndex(nextState, playerIndex);
-  nextState.turnIndex = nextIndex;
-  nextState.currentTurn = buildTurn(
-    nextState,
-    nextIndex,
-    nextState.previousWord,
-    input.now,
-    input.random,
-    state.currentTurn.turnId + 1,
-    input.hasValidContinuation
-  );
+  advanceAfterFailedTurn(nextState, events, {
+    playerIndex,
+    sourceWord: nextState.previousWord,
+    now: input.now,
+    random: input.random,
+    ...(input.hasValidContinuation ? { hasValidContinuation: input.hasValidContinuation } : {})
+  });
 
   return { state: nextState, events };
 }

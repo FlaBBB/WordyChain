@@ -12,6 +12,16 @@ describe("shared protocol schemas", () => {
     expect(parsed.type).toBe("room.create");
   });
 
+  it("accepts a draft update command", () => {
+    const parsed = ClientCommandSchema.parse({
+      type: "game.updateDraft",
+      requestId: "req-1",
+      word: "uang"
+    });
+
+    expect(parsed.type).toBe("game.updateDraft");
+  });
+
   it("rejects a command with an unknown type", () => {
     expect(() =>
       ClientCommandSchema.parse({ type: "room.unknown", requestId: "req-1" })
@@ -35,6 +45,7 @@ describe("shared protocol schemas", () => {
       room: {
         code: "ABCD12",
         phase: "lobby",
+        serverNow: 1_000,
         hostId: "p1",
         settings: {
           mode: "easy",
@@ -56,6 +67,7 @@ describe("shared protocol schemas", () => {
       room: {
         code: "ABCD12",
         phase: "playing",
+        serverNow: 1_000,
         hostId: "p1",
         settings: {
           mode: "easy",
@@ -73,6 +85,10 @@ describe("shared protocol schemas", () => {
           roundLivesRemaining: 5,
           endsAt: 16_000
         },
+        currentDraft: {
+          playerId: "p1",
+          word: "uang"
+        },
         usedWords: ["biru"]
       }
     });
@@ -87,6 +103,7 @@ describe("shared protocol schemas", () => {
         room: {
           code: "ABCD12",
           phase: "playing",
+          serverNow: 1_000,
           hostId: "p1",
           settings: {
             mode: "easy",
@@ -115,6 +132,7 @@ describe("shared protocol schemas", () => {
         room: {
           code: "ABC",
           phase: "lobby",
+          serverNow: 1_000,
           hostId: "p1",
           settings: {
             mode: "easy",

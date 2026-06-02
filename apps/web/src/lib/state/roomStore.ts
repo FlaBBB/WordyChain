@@ -2,11 +2,15 @@ import { browser } from "$app/environment";
 import { derived, get, writable } from "svelte/store";
 import type { ClientCommand, RoomSettings, RoomSnapshot, ServerEvent } from "@wordychainid/shared";
 import { createRealtimeSocket, type RealtimeSocket } from "$lib/api/socket";
+import { getSoundCuesForTransition, type SoundCue } from "$lib/audio/soundEvents";
 
 const room = writable<RoomSnapshot | null>(null);
 const commandError = writable<string | null>(null);
 const nickname = writable("");
 const connectionReady = writable(false);
+const soundCues = writable<SoundCue[]>([]);
+
+let serverClockOffsetMs = 0;
 
 let socket: RealtimeSocket | null = null;
 let queuedCommands: ClientCommand[] = [];
@@ -19,6 +23,7 @@ type CommandWithoutRequestId =
   | { type: "room.updateSettings"; settings: Partial<RoomSettings> }
   | { type: "room.start" }
   | { type: "room.kick"; playerId: string }
+  | { type: "game.updateDraft"; word: string }
   | { type: "game.submitWord"; word: string }
   | { type: "room.leave" };
 
@@ -49,6 +54,9 @@ function flushQueue(): void {
 
 function handleEvent(event: ServerEvent): void {
   if (event.type === "room.snapshot") {
+    const previousRoom = get(room);
+    serverClockOffsetMs = event.room.serverNow - Date.now();
+    soundCues.set(getSoundCuesForTransition(previousRoom, event.room));
     room.set(event.room);
     commandError.set(null);
     return;
@@ -113,6 +121,7 @@ function setNickname(value: string): void {
 function resetRoomState(): void {
   room.set(null);
   commandError.set(null);
+  soundCues.set([]);
 }
 
 function leaveRoom(): void {
@@ -128,6 +137,7 @@ export const roomStore = {
   commandError,
   nickname,
   connectionReady,
+  soundCues,
   selfPlayer: derived([room, nickname], ([$room, $nickname]) => {
     if (!$room || !$nickname) return null;
     const normalizedNickname = $nickname.trim().toLowerCase();
@@ -143,6 +153,12 @@ export const roomStore = {
   },
   clearError() {
     commandError.set(null);
+  },
+  clearSoundCues() {
+    soundCues.set([]);
+  },
+  getServerNow() {
+    return Date.now() + serverClockOffsetMs;
   },
   setNickname,
   createRoom(inputNickname: string) {
@@ -166,6 +182,9 @@ export const roomStore = {
   },
   submitWord(word: string) {
     dispatch({ type: "game.submitWord", word: word.trim().toLowerCase() });
+  },
+  updateDraft(word: string) {
+    dispatch({ type: "game.updateDraft", word: word.trim().toLowerCase() });
   },
   leaveRoom
 };

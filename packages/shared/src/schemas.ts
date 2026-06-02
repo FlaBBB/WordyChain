@@ -47,6 +47,7 @@ export const GameplayMessageSchema = z.object({
 export const RoomSnapshotSchema = z.object({
   code: RoomCodeSchema,
   phase: RoomPhaseSchema,
+  serverNow: z.number().int(),
   hostId: z.string(),
   settings: RoomSettingsSchema,
   players: z.array(PlayerSnapshotSchema),
@@ -59,6 +60,12 @@ export const RoomSnapshotSchema = z.object({
       previousWord: z.string(),
       roundLivesRemaining: z.number().int().min(0).max(ROUND_LIVES),
       endsAt: z.number().int()
+    })
+    .optional(),
+  currentDraft: z
+    .object({
+      playerId: z.string(),
+      word: z.string().max(64)
     })
     .optional(),
   usedWords: z.array(z.string()).default([]),
@@ -76,6 +83,7 @@ export const ClientCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("room.updateSettings"), requestId: z.string(), settings: RoomSettingsSchema.partial() }),
   z.object({ type: z.literal("room.start"), requestId: z.string() }),
   z.object({ type: z.literal("room.kick"), requestId: z.string(), playerId: z.string() }),
+  z.object({ type: z.literal("game.updateDraft"), requestId: z.string(), word: z.string().max(64) }),
   z.object({ type: z.literal("game.submitWord"), requestId: z.string(), word: z.string().min(1).max(64) }),
   z.object({ type: z.literal("room.leave"), requestId: z.string() })
 ]);

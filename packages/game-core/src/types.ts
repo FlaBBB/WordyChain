@@ -25,6 +25,7 @@ export interface MatchTurnIdentity {
 export interface MatchState {
   settings: RoomSettings;
   players: GamePlayer[];
+  starterWord: string;
   usedWords: string[];
   previousWord: string;
   currentTurn: MatchTurn;

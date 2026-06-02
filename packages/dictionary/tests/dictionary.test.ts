@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { createDictionaryValidator, loadDictionaryFromDirectory, normalizeWord } from "../src/index";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
 
 describe("normalizeWord", () => {
   it("lowercases and trims Indonesian words", () => {
@@ -71,5 +73,17 @@ describe("loadDictionaryFromDirectory", () => {
     } finally {
       await rm(root, { force: true, recursive: true });
     }
+  });
+
+  it("loads expanded bundled Indonesian words", async () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const root = resolve(here, "../../../data/dictionary");
+    const dictionary = await loadDictionaryFromDirectory(root);
+
+    expect(dictionary.validator.has("rumah")).toBe(true);
+    expect(dictionary.validator.has("bekerja")).toBe(true);
+    expect(dictionary.validator.has("yogyakarta")).toBe(true);
+    expect(dictionary.validator.has("anjay")).toBe(true);
+    expect(dictionary.metrics.acceptedCount).toBeGreaterThan(100);
   });
 });

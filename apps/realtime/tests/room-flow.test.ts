@@ -67,14 +67,43 @@ describe("room store", () => {
     expect(started.ok).toBe(true);
     if (!started.ok) throw new Error("match should start");
 
-    const snapshot = toRoomSnapshot(started.room);
+    const snapshot = toRoomSnapshot(started.room, 2_000);
     expect(snapshot.phase).toBe("playing");
+    expect(snapshot.serverNow).toBe(2_000);
     expect(snapshot.currentTurn).toMatchObject({
       turnId: 1,
       playerId: "c1",
       previousWord: "biru"
     });
     expect(snapshot.usedWords).toEqual(["biru"]);
+  });
+
+  it("publishes only the active player's draft and clears it when the turn advances", () => {
+    const store = createRoomStore({ now: () => 1_000, randomCode: () => "ABC123", random: () => 0 });
+    requireRoom(store.createRoom({ clientId: "c1", nickname: "Host" }));
+    store.joinRoom({ roomCode: "ABC123", clientId: "c2", nickname: "Guest" });
+    const started = store.startMatch({ roomCode: "ABC123", clientId: "c1" });
+    expect(started.ok).toBe(true);
+    if (!started.ok) throw new Error("match should start");
+
+    const ignored = store.updateDraft({ roomCode: "ABC123", clientId: "c2", word: "salah" });
+    expect(ignored.ok).toBe(false);
+    if (!ignored.ok) expect(ignored.code).toBe("not-current-turn");
+
+    const drafted = store.updateDraft({ roomCode: "ABC123", clientId: "c1", word: "uang" });
+    expect(drafted.ok).toBe(true);
+    if (!drafted.ok) throw new Error("draft should update");
+    expect(toRoomSnapshot(drafted.room, 2_000).currentDraft).toEqual({ playerId: "c1", word: "uang" });
+
+    const submitted = store.submitWord({
+      roomCode: "ABC123",
+      clientId: "c1",
+      word: "uang",
+      accepts: (word) => word === "uang"
+    });
+    expect(submitted.ok).toBe(true);
+    if (!submitted.ok) throw new Error("word should submit");
+    expect(toRoomSnapshot(submitted.room, 3_000).currentDraft).toBeUndefined();
   });
 
   it("rejects a client joining a second room and resolves its room lookup unambiguously", () => {

@@ -3,15 +3,15 @@ import { isBlockedMobileDevice, isSupportedDesktopViewport } from "../src/lib/vi
 
 describe("isSupportedDesktopViewport", () => {
   it("returns true for the minimum supported desktop viewport", () => {
-    expect(isSupportedDesktopViewport(1024, 768)).toBe(true);
+    expect(isSupportedDesktopViewport(1024, 480)).toBe(true);
   });
 
   it("returns false when width is below the minimum", () => {
-    expect(isSupportedDesktopViewport(1023, 768)).toBe(false);
+    expect(isSupportedDesktopViewport(1023, 480)).toBe(false);
   });
 
   it("returns false when height is below the minimum", () => {
-    expect(isSupportedDesktopViewport(1024, 767)).toBe(false);
+    expect(isSupportedDesktopViewport(1024, 479)).toBe(false);
   });
 });
 

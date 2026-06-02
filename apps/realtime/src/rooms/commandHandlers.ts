@@ -137,6 +137,16 @@ export function handleClientCommand(deps: CommandHandlerDeps, input: CommandHand
     return resultFromRoom(command.requestId, submitted.room.code, toRoomSnapshot(submitted.room));
   }
 
+  if (command.type === "game.updateDraft") {
+    const drafted = deps.roomStore.updateDraft({
+      roomCode: session.roomCode,
+      clientId: session.id,
+      word: command.word
+    });
+    if (!drafted.ok) return { events: [commandError(command.requestId, drafted.code, drafted.message)] };
+    return resultFromRoom(command.requestId, drafted.room.code, toRoomSnapshot(drafted.room));
+  }
+
   if (command.type === "room.leave") {
     const left = deps.roomStore.leaveRoom({ clientId: session.id });
     if (!left.ok) return { events: [commandError(command.requestId, left.code, left.message)] };

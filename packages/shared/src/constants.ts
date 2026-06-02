@@ -10,4 +10,4 @@ export const MAX_TURN_TIMER_SECONDS = 30;
 export const DEFAULT_TURN_TIMER_SECONDS = 15;
 export const RECONNECT_GRACE_MS = 30_000;
 export const MIN_DESKTOP_WIDTH = 1024;
-export const MIN_DESKTOP_HEIGHT = 768;
+export const MIN_DESKTOP_HEIGHT = 480;

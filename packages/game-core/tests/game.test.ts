@@ -174,7 +174,7 @@ describe("game core", () => {
     expect(result.state.currentTurn.turnId).toBe(2);
   });
 
-  it("keeps invalid submissions at zero when the last round life is consumed", () => {
+  it("reports zero remaining round lives before advancing when the last invalid submission is consumed", () => {
     const match = createMatch({
       players: [
         { id: "p1", nickname: "A" },
@@ -198,8 +198,42 @@ describe("game core", () => {
       random: () => 0
     });
 
-    expect(result.state.currentTurn.roundLivesRemaining).toBe(0);
+    expect(result.state.currentTurn.roundLivesRemaining).toBe(5);
     expect(result.events[0]).toMatchObject({ type: "word.rejected", roundLivesRemaining: 0 });
+  });
+
+  it("loses a global life and advances to a fresh starter suffix when invalid submissions exhaust the turn", () => {
+    const match = createMatch({
+      players: [
+        { id: "p1", nickname: "A" },
+        { id: "p2", nickname: "B" }
+      ],
+      settings,
+      starterWord: "biru",
+      now: 1_000,
+      random: () => 0
+    });
+    const nearlyExhausted = {
+      ...match,
+      previousWord: "uang",
+      usedWords: ["biru", "uang"],
+      currentTurn: { ...match.currentTurn, previousWord: "uang", requiredSuffix: "ang", roundLivesRemaining: 1 }
+    };
+
+    const result = submitWord(nearlyExhausted, {
+      playerId: nearlyExhausted.currentTurn.playerId,
+      word: "salah",
+      now: 2_000,
+      accepts,
+      random: () => 0.99,
+      hasValidContinuation: (prefix) => prefix === "u"
+    });
+
+    expect(result.state.players[0]).toMatchObject({ id: "p1", globalLives: 2, eliminated: false });
+    expect(result.state.currentTurn.playerId).toBe("p2");
+    expect(result.state.currentTurn.previousWord).toBe("biru");
+    expect(result.state.currentTurn.requiredSuffix).toBe("u");
+    expect(result.events).toContainEqual({ type: "life.lost", playerId: "p1", globalLives: 2 });
   });
 
   it("rejects exhausted turns without making round lives negative", () => {
